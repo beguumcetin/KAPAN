@@ -1,0 +1,82 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, model_validator
+from typing import List
+from functools import lru_cache
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+    )
+
+    # App
+    APP_NAME: str = "KAPAN - Kiralık Hesap Analiz Platformu"
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = Field(default=False)
+    ENVIRONMENT: str = Field(default="development")
+
+    # API
+    API_V1_PREFIX: str = "/api/v1"
+    ALLOWED_ORIGINS: List[str] = Field(
+        default=["http://localhost:3000", "http://localhost:5173"]
+    )
+
+    # Database — override DATABASE_URL directly for SQLite local dev
+    DATABASE_URL: str = Field(default="sqlite+aiosqlite:///./kapan_dev.db")
+
+    POSTGRES_HOST: str = Field(default="localhost")
+    POSTGRES_PORT: int = Field(default=5432)
+    POSTGRES_USER: str = Field(default="kapan")
+    POSTGRES_PASSWORD: str = Field(default="kapan_secret")
+    POSTGRES_DB: str = Field(default="kapan_db")
+
+    # Redis
+    REDIS_HOST: str = Field(default="localhost")
+    REDIS_PORT: int = Field(default=6379)
+    REDIS_DB: int = Field(default=0)
+    REDIS_PASSWORD: str = Field(default="")
+
+    @model_validator(mode="after")
+    def auto_postgres_url(self) -> "Settings":
+        """Docker / production'da Postgres env vars'dan DATABASE_URL otomatik üret."""
+        if "sqlite" in self.DATABASE_URL and self.ENVIRONMENT == "production":
+            self.DATABASE_URL = (
+                f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+                f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+            )
+        return self
+
+    @property
+    def REDIS_URL(self) -> str:
+        if self.REDIS_PASSWORD:
+            return f"redis://:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
+        return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
+
+    # ML Model
+    MODEL_PATH: str = Field(default="model/artifacts/xgboost_model.json")
+    SHAP_EXPLAINER_PATH: str = Field(default="model/artifacts/shap_explainer.pkl")
+    MODEL_THRESHOLD: float = Field(default=0.75)
+
+    # AML Engine
+    SLIDING_WINDOW_HOURS: int = Field(default=24)
+    MAX_GRAPH_DEPTH: int = Field(default=5)
+    ALERT_AUTO_CLOSE_DAYS: int = Field(default=90)
+
+    # Risk Score Thresholds
+    RISK_LOW_THRESHOLD: float = Field(default=0.3)
+    RISK_MEDIUM_THRESHOLD: float = Field(default=0.6)
+    RISK_HIGH_THRESHOLD: float = Field(default=0.85)
+
+    # Logging
+    LOG_LEVEL: str = Field(default="INFO")
+    LOG_FORMAT: str = Field(default="json")
+
+
+@lru_cache()
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

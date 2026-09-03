@@ -1,0 +1,216 @@
+import { useParams, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, AlertTriangle, Network, Lock } from "lucide-react";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid,
+  Tooltip, ResponsiveContainer,
+} from "recharts";
+import { api } from "@/lib/api";
+import { mockAccountProfile, mockNetworkGraph } from "@/lib/mockData";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
+import ShapWaterfall from "@/components/ShapWaterfall";
+import NetworkGraph, { type GraphNode, type GraphLink } from "@/components/NetworkGraph";
+import { maskIban, formatTRY, riskColor, riskLabel, relativeTime } from "@/lib/utils";
+import { mockAlerts, mockTransactions } from "@/lib/mockData";
+
+export default function AccountProfile() {
+  const { iban } = useParams<{ iban: string }>();
+  const navigate = useNavigate();
+
+  const { data: profile, isLoading } = useQuery({
+    queryKey: ["account-profile", iban],
+    queryFn: () => api.getAccountProfile(iban!).catch(() => mockAccountProfile),
+    initialData: mockAccountProfile,
+    enabled: !!iban,
+  });
+
+  const p = profile as typeof mockAccountProfile;
+  const color = riskColor(p.risk_score);
+  const label = riskLabel(p.risk_score);
+
+  // Find matching alerts
+  const alerts = mockAlerts.filter((a) => a.account_iban === iban).slice(0, 4);
+  const shapAlert = alerts[0];
+
+  const riskHistory = p.risk_history.map((r) => ({
+    date: r.date,
+    risk: +(r.risk_score * 100).toFixed(1),
+  }));
+
+  return (
+    <div className="p-6 space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center gap-4">
+        <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
+          <ArrowLeft size={14} />
+        </Button>
+        <div>
+          <h1 className="text-xl font-bold text-slate-100 font-mono">{maskIban(iban ?? "")}</h1>
+          <p className="text-xs text-slate-500 font-mono mt-0.5">{iban}</p>
+        </div>
+        <div className="ml-auto flex items-center gap-3">
+          {p.is_flagged && (
+            <Badge variant="danger" className="gap-1.5">
+              <AlertTriangle size={11} />
+              Flagged
+            </Badge>
+          )}
+          <Button variant="outline" size="sm" onClick={() => navigate(`/graph/${iban}`)}>
+            <Network size={14} />
+            Network Grafiği
+          </Button>
+          <Button variant="danger" size="sm">
+            <Lock size={14} />
+            Kilitle
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-6">
+        {/* Left: Account info */}
+        <div className="space-y-4">
+          {/* Risk score card */}
+          <Card>
+            <CardContent className="pt-5 text-center">
+              <div className="text-6xl font-black mb-1" style={{ color }}>
+                {Math.round(p.risk_score * 100)}
+              </div>
+              <p className="text-sm font-semibold mb-3" style={{ color }}>{label}</p>
+              <Progress value={p.risk_score} colorByRisk className="mb-4" />
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-slate-800 px-3 py-2">
+                  <p className="text-slate-500">Toplam Alert</p>
+                  <p className="text-xl font-bold text-slate-200 mt-0.5">{p.total_alerts}</p>
+                </div>
+                <div className="rounded-lg bg-slate-800 px-3 py-2">
+                  <p className="text-slate-500">Açık Alert</p>
+                  <p className="text-xl font-bold text-danger mt-0.5">{p.open_alerts}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Baseline profile */}
+          <Card>
+            <CardHeader><CardTitle>Baseline Profil</CardTitle></CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {[
+                ["Ort. İşlem", formatTRY(p.baseline_profile.avg_tx_amount)],
+                ["Günlük İşlem", p.baseline_profile.avg_daily_tx_count.toFixed(1)],
+                ["Birincil Kanal", p.baseline_profile.primary_channel],
+                ["Bilinen Alıcı", String(p.baseline_profile.known_receivers.length)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between">
+                  <span className="text-slate-500">{k}</span>
+                  <span className="text-slate-200 font-mono text-xs">{v}</span>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* Alerts */}
+          {alerts.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle>Son Alertler</CardTitle></CardHeader>
+              <CardContent className="space-y-2">
+                {alerts.map((a) => (
+                  <div key={a.id} className="flex items-center justify-between text-xs">
+                    <KpnBadge code={a.kpn_code} />
+                    <SeverityBadge severity={a.severity} />
+                    <span className="text-slate-600">{relativeTime(a.created_at)}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* Right: Charts */}
+        <div className="col-span-2 space-y-4">
+          {/* Risk timeline */}
+          <Card>
+            <CardHeader><CardTitle>30 Günlük Risk Geçmişi</CardTitle></CardHeader>
+            <CardContent>
+              <ResponsiveContainer width="100%" height={160}>
+                <LineChart data={riskHistory} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="date" tick={{ fill: "#64748b", fontSize: 9 }} tickLine={false} interval={4} />
+                  <YAxis domain={[0, 100]} tick={{ fill: "#64748b", fontSize: 9 }} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }}
+                    labelStyle={{ color: "#94a3b8" }}
+                    formatter={(v: number) => [`${v}%`, "Risk"]}
+                  />
+                  <Line
+                    type="monotone" dataKey="risk" stroke={color}
+                    strokeWidth={2} dot={false}
+                    activeDot={{ r: 4, fill: color }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </CardContent>
+          </Card>
+
+          {/* Transactions */}
+          <Card>
+            <CardHeader><CardTitle>Son İşlemler</CardTitle></CardHeader>
+            <CardContent>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-500">
+                    {["Zaman", "Karşı Taraf", "Tutar", "Risk", "KPN"].map((h) => (
+                      <th key={h} className="pb-2 text-left font-medium">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/50">
+                  {mockTransactions.slice(0, 6).map((tx) => (
+                    <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-2 text-slate-500">{relativeTime(tx.created_at)}</td>
+                      <td className="py-2 font-mono text-slate-300">{maskIban(tx.receiver_iban)}</td>
+                      <td className="py-2 text-right text-slate-200">{formatTRY(tx.amount)}</td>
+                      <td className="py-2 text-right font-bold" style={{ color: riskColor(tx.risk_score) }}>
+                        {Math.round(tx.risk_score * 100)}
+                      </td>
+                      <td className="py-2 pl-3">
+                        <div className="flex gap-1">
+                          {(tx.kpn_codes ?? []).slice(0, 1).map((k: string) => <KpnBadge key={k} code={k} />)}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+
+          {/* SHAP + Mini graph */}
+          <div className="grid grid-cols-2 gap-4">
+            {shapAlert?.shap_values && (
+              <Card>
+                <CardHeader><CardTitle>SHAP Özellik Etkisi</CardTitle></CardHeader>
+                <CardContent>
+                  <ShapWaterfall shapValues={shapAlert.shap_values} topN={6} />
+                </CardContent>
+              </Card>
+            )}
+            <Card>
+              <CardHeader><CardTitle>Yakın Çevre Ağı</CardTitle></CardHeader>
+              <div style={{ height: 200 }}>
+                <NetworkGraph
+                  nodes={mockNetworkGraph.nodes as GraphNode[]}
+                  links={mockNetworkGraph.links as unknown as GraphLink[]}
+                  selectedId={iban}
+                />
+              </div>
+            </Card>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

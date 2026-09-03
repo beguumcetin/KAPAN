@@ -1,0 +1,217 @@
+"""
+AML Engine — Sprint 1 orchestrator.
+
+Pipeline per transaction:
+  1. Add to sliding window
+  2. Rebuild/update transaction graph
+  3. Extract 35+ features (GraphEngine)
+  4. XGBoost predict (MLEngine)
+  5. SHAP explain (Explainer)
+  6. KPN rule evaluation
+  7. Create Alert when risk ≥ threshold
+  8. Persist to DB
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.models.account import Account
+from app.models.alert import Alert, AlertSeverity, AlertStatus, Case
+from app.models.transaction import Transaction
+from app.services.explainer import KPNRule, evaluate_kpn_rules, explainer
+from app.services.graph_engine import graph_engine
+from app.services.ml_engine import RiskLabel, ml_engine
+from app.services.sliding_window import sliding_window
+
+logger = logging.getLogger(__name__)
+
+
+# ── Result schema ──────────────────────────────────────────────────────────────
+
+class AnalysisResult(BaseModel):
+    transaction_id: uuid.UUID
+    risk_score: float
+    risk_label: RiskLabel
+    confidence: float
+    kpn_codes: list[str]
+    kpn_rules: list[dict]
+    explanation: str
+    shap_values: dict[str, float]
+    top_features: list[dict]
+    alert_created: bool
+    alert_ids: list[uuid.UUID]
+    features: dict[str, float]
+
+    class Config:
+        arbitrary_types_allowed = True
+
+
+def _severity(risk_score: float) -> AlertSeverity:
+    if risk_score >= 0.85:
+        return AlertSeverity.CRITICAL
+    if risk_score >= 0.60:
+        return AlertSeverity.HIGH
+    if risk_score >= 0.30:
+        return AlertSeverity.MEDIUM
+    return AlertSeverity.LOW
+
+
+# ── Orchestrator ───────────────────────────────────────────────────────────────
+
+class AMLEngine:
+    async def analyze_transaction(
+        self,
+        tx: Transaction,
+        db: AsyncSession,
+    ) -> AnalysisResult:
+        tx_dict = {
+            "sender_iban": tx.sender_iban,
+            "receiver_iban": tx.receiver_iban,
+            "amount": tx.amount,
+            "channel": tx.channel.value if hasattr(tx.channel, "value") else tx.channel,
+            "timestamp": tx.timestamp,
+        }
+
+        # 1. Add to sliding window
+        await sliding_window.add_transaction(tx_dict)
+
+        # 2. Fetch window & rebuild graph
+        window = await sliding_window.get_window(tx.sender_iban)
+        all_recent = await sliding_window.get_all_recent()
+        graph_engine.update_graph(all_recent)
+
+        # 3. Fetch account baselines & risk context
+        sender_bl, recv_bl = await self._fetch_baselines(tx.sender_iban, tx.receiver_iban, db)
+        hist_risk = {
+            tx.sender_iban: float((sender_bl or {}).get("risk_score", 0.0)),
+            tx.receiver_iban: float((recv_bl or {}).get("risk_score", 0.0)),
+        }
+        alert_count = await self._counterparty_alert_count(tx.sender_iban, tx.receiver_iban, db)
+
+        # 4. Extract features
+        features = graph_engine.extract_features(
+            account_id=tx.sender_iban,
+            window_transactions=window,
+            current_tx=tx_dict,
+            baseline=sender_bl,
+            historical_risk=hist_risk,
+            counterparty_alert_count=alert_count,
+        )
+
+        # 5. ML predict
+        ml_result = ml_engine.predict(features)
+        risk_score: float = ml_result["risk_score"]
+        risk_label: RiskLabel = ml_result["risk_label"]
+        confidence: float = ml_result["confidence"]
+
+        # 6. SHAP explain
+        shap_result = explainer.shap_explain(features, ml_engine.feature_names)
+        shap_values: dict[str, float] = shap_result["shap_values"]
+        top_features: list[dict] = shap_result["top_features"]
+
+        # 7. KPN rules
+        triggered_rules: list[KPNRule] = evaluate_kpn_rules(features, risk_score)
+        explanation = explainer.generate_explanation(shap_values, triggered_rules, risk_score)
+
+        # 8. Persist risk score & features on transaction
+        tx.risk_score = risk_score
+        tx.kpn_codes = [r.code for r in triggered_rules]
+        tx.feature_vector = features
+
+        # 9. Update sender account risk (EMA)
+        await self._update_account_risk(tx.sender_iban, risk_score, db)
+
+        # 10. Create alerts
+        alert_ids: list[uuid.UUID] = []
+        if risk_score >= settings.MODEL_THRESHOLD and triggered_rules:
+            for rule in triggered_rules:
+                alert = Alert(
+                    transaction_id=tx.id,
+                    kpn_code=rule.code,
+                    kpn_description=rule.description,
+                    severity=_severity(risk_score),
+                    shap_values=shap_values,
+                    explanation=explanation,
+                    status=AlertStatus.OPEN,
+                )
+                db.add(alert)
+                await db.flush()
+                alert_ids.append(alert.id)
+
+        logger.info(
+            "tx=%s score=%.3f label=%s kpn=%s alerts=%d",
+            tx.id, risk_score, risk_label, [r.code for r in triggered_rules], len(alert_ids),
+        )
+
+        return AnalysisResult(
+            transaction_id=tx.id,
+            risk_score=risk_score,
+            risk_label=risk_label,
+            confidence=confidence,
+            kpn_codes=[r.code for r in triggered_rules],
+            kpn_rules=[r.model_dump() for r in triggered_rules],
+            explanation=explanation,
+            shap_values=shap_values,
+            top_features=top_features,
+            alert_created=len(alert_ids) > 0,
+            alert_ids=alert_ids,
+            features=features,
+        )
+
+    # ── DB helpers ─────────────────────────────────────────────────────────────
+
+    async def _fetch_baselines(
+        self, sender: str, receiver: str, db: AsyncSession
+    ) -> tuple[dict | None, dict | None]:
+        res = await db.execute(
+            select(Account.iban, Account.baseline_profile, Account.risk_score)
+            .where(Account.iban.in_([sender, receiver]))
+        )
+        s_bl = r_bl = None
+        for iban, profile, risk in res.fetchall():
+            merged = {**(profile or {}), "risk_score": float(risk or 0.0)}
+            if iban == sender:
+                s_bl = merged
+            else:
+                r_bl = merged
+        return s_bl, r_bl
+
+    async def _counterparty_alert_count(
+        self, sender: str, receiver: str, db: AsyncSession
+    ) -> int:
+        from sqlalchemy import func as sqlfunc
+        res = await db.execute(
+            select(sqlfunc.count(Alert.id))
+            .join(Transaction, Alert.transaction_id == Transaction.id)
+            .where(
+                Transaction.sender_iban.in_([sender, receiver])
+                | Transaction.receiver_iban.in_([sender, receiver])
+            )
+        )
+        return int(res.scalar_one_or_none() or 0)
+
+    async def _update_account_risk(
+        self, iban: str, new_score: float, db: AsyncSession, alpha: float = 0.3
+    ) -> None:
+        res = await db.execute(select(Account).where(Account.iban == iban))
+        acct = res.scalar_one_or_none()
+        if not acct:
+            return
+        acct.risk_score = alpha * new_score + (1 - alpha) * acct.risk_score
+        if acct.risk_score >= settings.RISK_HIGH_THRESHOLD and not acct.is_flagged:
+            acct.is_flagged = True
+            acct.flagged_at = datetime.utcnow()
+            acct.flag_reason = "Otomatik risk eşiği aşımı"
+
+
+# Module singleton
+aml_engine = AMLEngine()

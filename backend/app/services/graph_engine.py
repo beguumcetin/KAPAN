@@ -1,0 +1,426 @@
+"""
+Graph Engine — Sprint 1.
+
+Builds a directed weighted transaction graph (NetworkX DiGraph) and extracts
+35+ structural, behavioral and temporal features per account.
+
+Feature groups:
+  Centrality  : degree, betweenness, closeness, pagerank, eigenvector
+  Structural  : triangles, clustering, community_id
+  Velocity    : tx_velocity_1h/24h, avg_incoming_interval, burst_score
+  Money flow  : incoming/outgoing ratio, net_flow, max_single_tx_ratio
+  Temporal    : night_tx_ratio, weekend_ratio, inter_tx_variance
+  Topology    : fan_in/out score, star_topology_score, station_score
+  Behavioral  : amount_vs_baseline, new_counterparty_ratio, geo_dispersion
+  Amount      : log_amount, structuring_score, round_amount_flag
+  Risk ctx    : sender/receiver historical risk, counterparty_alert_count
+  Tx-level    : amount_normalized, channel_encoded, cross_bank_flag
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from datetime import datetime, timedelta
+from typing import Any
+
+import networkx as nx
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+# ── Feature registry ──────────────────────────────────────────────────────────
+
+GRAPH_FEATURE_NAMES: list[str] = [
+    "degree_centrality", "betweenness_centrality", "closeness_centrality",
+    "pagerank", "eigenvector_centrality",
+    "triangle_count", "clustering_coefficient", "community_id",
+    "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
+    "incoming_ratio", "outgoing_ratio", "net_flow", "max_single_tx_ratio",
+    "night_tx_ratio", "weekend_ratio", "inter_tx_variance",
+    "fan_in_score", "fan_out_score", "star_topology_score", "station_score",
+    "amount_vs_baseline_ratio", "new_counterparty_ratio", "geo_dispersion_score",
+    "log_amount", "structuring_score", "round_amount_flag",
+    "sender_historical_risk", "receiver_historical_risk", "counterparty_alert_count",
+    "amount_normalized", "channel_encoded", "cross_bank_flag",
+]
+
+CHANNEL_ENC: dict[str, float] = {
+    "EFT": 0, "FAST": 1, "ATM": 2, "POS": 3, "MOBILE": 4, "INTERNET": 5, "BRANCH": 6,
+}
+
+
+class GraphEngine:
+    def __init__(self) -> None:
+        self.graph: nx.DiGraph = nx.DiGraph()
+        self._pr: dict[str, float] = {}
+        self._bc: dict[str, float] = {}
+        self._cc: dict[str, float] = {}
+        self._dc: dict[str, float] = {}
+        self._ec: dict[str, float] = {}
+        self._communities: dict[str, int] = {}
+        self._dirty = True
+
+    # ── Graph mutation ────────────────────────────────────────────────────────
+
+    def update_graph(self, transactions: list[dict[str, Any]]) -> None:
+        self.graph.clear()
+        for tx in transactions:
+            self._add_edge(tx["sender_iban"], tx["receiver_iban"], tx["amount"])
+        self._dirty = True
+
+    def add_transaction(self, sender: str, receiver: str, amount: float) -> None:
+        self._add_edge(sender, receiver, amount)
+        self._dirty = True
+
+    def _add_edge(self, src: str, dst: str, amt: float) -> None:
+        if self.graph.has_edge(src, dst):
+            self.graph[src][dst]["weight"] += amt
+            self.graph[src][dst]["count"] += 1
+        else:
+            self.graph.add_edge(src, dst, weight=amt, count=1)
+
+    # ── Main feature extractor ────────────────────────────────────────────────
+
+    def extract_features(
+        self,
+        account_id: str,
+        window_transactions: list[dict[str, Any]],
+        current_tx: dict[str, Any] | None = None,
+        baseline: dict[str, Any] | None = None,
+        historical_risk: dict[str, float] | None = None,
+        counterparty_alert_count: int = 0,
+    ) -> dict[str, float]:
+        self._maybe_recompute_centrality()
+        self._maybe_recompute_communities()
+
+        acct_txs = [
+            t for t in window_transactions
+            if t.get("sender_iban") == account_id or t.get("receiver_iban") == account_id
+        ]
+
+        # --- Centrality ---
+        dc   = self._dc.get(account_id, 0.0)
+        bc   = self._bc.get(account_id, 0.0)
+        cc   = self._cc.get(account_id, 0.0)
+        pr   = self._pr.get(account_id, 0.0)
+        ec   = self._ec.get(account_id, 0.0)
+
+        # --- Structural ---
+        tri   = self._triangle_count(account_id)
+        clust = self._clustering(account_id)
+        comm  = float(self._communities.get(account_id, 0))
+
+        # --- Velocity ---
+        v1h   = self._velocity(acct_txs, account_id, hours=1)
+        v24h  = self._velocity(acct_txs, account_id, hours=24)
+        aii   = self._avg_incoming_interval(acct_txs, account_id)
+        burst = self._burst_score(v1h, v24h)
+
+        # --- Money flow ---
+        in_r, out_r, net_f = self._flow_ratios(account_id)
+        max_s = self._max_single_tx_ratio(acct_txs, account_id)
+
+        # --- Temporal ---
+        night_r = self._night_tx_ratio(acct_txs)
+        wknd_r  = self._weekend_ratio(acct_txs)
+        itv     = self._inter_tx_variance(acct_txs)
+
+        # --- Topology ---
+        fan_in  = self._fan_in_score(account_id)
+        fan_out = self._fan_out_score(account_id)
+        star    = self._star_topology_score(account_id)
+        station = self._station_score(acct_txs, account_id)
+
+        # --- Behavioral ---
+        amt_bl  = self._amount_vs_baseline(acct_txs, account_id, baseline)
+        new_cpty = self._new_counterparty_ratio(acct_txs, account_id, baseline)
+        geo_disp = self._geo_dispersion(acct_txs, account_id)
+
+        # --- Transaction-level ---
+        log_amt = struct_s = round_f = amt_norm = ch_enc = cross_b = 0.0
+        if current_tx:
+            amt = float(current_tx.get("amount", 0.0))
+            log_amt  = math.log1p(amt)
+            struct_s = self._structuring_score(amt)
+            round_f  = float(amt % 1_000 == 0 or amt % 500 == 0)
+            amts     = [t["amount"] for t in acct_txs] or [amt]
+            std_a    = float(np.std(amts)) or 1.0
+            amt_norm = float(np.clip((amt - float(np.mean(amts))) / std_a, -10, 10))
+            ch_enc   = CHANNEL_ENC.get(str(current_tx.get("channel", "")), 0.0)
+            s = str(current_tx.get("sender_iban", ""))
+            r = str(current_tx.get("receiver_iban", ""))
+            cross_b = float(len(s) >= 8 and len(r) >= 8 and s[4:8] != r[4:8])
+
+        hr = historical_risk or {}
+        s_risk = hr.get(current_tx.get("sender_iban", "") if current_tx else "", 0.0)
+        r_risk = hr.get(current_tx.get("receiver_iban", "") if current_tx else "", 0.0)
+
+        return {
+            "degree_centrality": dc,
+            "betweenness_centrality": bc,
+            "closeness_centrality": cc,
+            "pagerank": pr,
+            "eigenvector_centrality": ec,
+            "triangle_count": float(tri),
+            "clustering_coefficient": clust,
+            "community_id": comm,
+            "tx_velocity_1h": v1h,
+            "tx_velocity_24h": v24h,
+            "avg_incoming_interval": aii,
+            "burst_score": burst,
+            "incoming_ratio": in_r,
+            "outgoing_ratio": out_r,
+            "net_flow": net_f,
+            "max_single_tx_ratio": max_s,
+            "night_tx_ratio": night_r,
+            "weekend_ratio": wknd_r,
+            "inter_tx_variance": itv,
+            "fan_in_score": fan_in,
+            "fan_out_score": fan_out,
+            "star_topology_score": star,
+            "station_score": station,
+            "amount_vs_baseline_ratio": amt_bl,
+            "new_counterparty_ratio": new_cpty,
+            "geo_dispersion_score": geo_disp,
+            "log_amount": log_amt,
+            "structuring_score": struct_s,
+            "round_amount_flag": round_f,
+            "sender_historical_risk": s_risk,
+            "receiver_historical_risk": r_risk,
+            "counterparty_alert_count": float(counterparty_alert_count),
+            "amount_normalized": amt_norm,
+            "channel_encoded": ch_enc,
+            "cross_bank_flag": cross_b,
+        }
+
+    def to_array(self, feat: dict[str, float]) -> np.ndarray:
+        return np.array([feat.get(f, 0.0) for f in GRAPH_FEATURE_NAMES], dtype=np.float32)
+
+    # ── Centrality recomputation ──────────────────────────────────────────────
+
+    def _maybe_recompute_centrality(self) -> None:
+        if not self._dirty or len(self.graph) == 0:
+            return
+        g = self.graph
+        n = len(g)
+
+        self._dc = nx.degree_centrality(g)
+        self._pr = nx.pagerank(g, weight="weight", max_iter=150)
+
+        k = min(n, 200)
+        self._bc = nx.betweenness_centrality(g, k=k, weight="weight", normalized=True)
+        self._cc = nx.closeness_centrality(g.to_undirected())
+
+        try:
+            self._ec = nx.eigenvector_centrality(g, max_iter=300, weight="weight")
+        except Exception:
+            total = sum(d for _, d in g.degree()) or 1
+            self._ec = {node: g.degree(node) / total for node in g.nodes()}
+
+        self._dirty = False
+
+    def _maybe_recompute_communities(self) -> None:
+        if self._communities and not self._dirty:
+            return
+        if len(self.graph) == 0:
+            return
+        try:
+            ug = self.graph.to_undirected()
+            comms = nx.algorithms.community.louvain_communities(ug, seed=42)
+            self._communities = {n: i for i, c in enumerate(comms) for n in c}
+        except Exception as exc:
+            logger.debug("Community detection skipped: %s", exc)
+
+    def _triangle_count(self, node: str) -> int:
+        if node not in self.graph:
+            return 0
+        return int(nx.triangles(self.graph.to_undirected(), node))
+
+    def _clustering(self, node: str) -> float:
+        if node not in self.graph:
+            return 0.0
+        return float(nx.clustering(self.graph.to_undirected(), node))
+
+    # ── Velocity ──────────────────────────────────────────────────────────────
+
+    def _velocity(self, txs: list[dict], account_id: str, hours: int) -> float:
+        cutoff = datetime.utcnow() - timedelta(hours=hours)
+        return float(sum(
+            1 for t in txs
+            if t.get("sender_iban") == account_id and _parse_ts(t["timestamp"]) >= cutoff
+        ))
+
+    def _avg_incoming_interval(self, txs: list[dict], account_id: str) -> float:
+        times = sorted(_parse_ts(t["timestamp"]) for t in txs if t.get("receiver_iban") == account_id)
+        if len(times) < 2:
+            return 0.0
+        diffs = [(times[i] - times[i - 1]).total_seconds() for i in range(1, len(times))]
+        return float(np.mean(diffs))
+
+    @staticmethod
+    def _burst_score(v1h: float, v24h: float) -> float:
+        return float(np.clip(v1h / (v24h or 1.0), 0, 1))
+
+    # ── Money flow ────────────────────────────────────────────────────────────
+
+    def _flow_ratios(self, account_id: str) -> tuple[float, float, float]:
+        if account_id not in self.graph:
+            return 0.0, 0.0, 0.0
+        in_w  = sum(d["weight"] for _, _, d in self.graph.in_edges(account_id, data=True))
+        out_w = sum(d["weight"] for _, _, d in self.graph.out_edges(account_id, data=True))
+        total = (in_w + out_w) or 1.0
+        return float(in_w / total), float(out_w / total), float((in_w - out_w) / total)
+
+    def _max_single_tx_ratio(self, txs: list[dict], account_id: str) -> float:
+        amts = [t["amount"] for t in txs if t.get("sender_iban") == account_id]
+        if not amts:
+            return 0.0
+        return float(max(amts) / (sum(amts) or 1.0))
+
+    # ── Temporal ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _night_tx_ratio(txs: list[dict]) -> float:
+        if not txs:
+            return 0.0
+        night = sum(1 for t in txs if 2 <= _parse_ts(t["timestamp"]).hour <= 5)
+        return float(night / len(txs))
+
+    @staticmethod
+    def _weekend_ratio(txs: list[dict]) -> float:
+        if not txs:
+            return 0.0
+        wknd = sum(1 for t in txs if _parse_ts(t["timestamp"]).weekday() >= 5)
+        return float(wknd / len(txs))
+
+    @staticmethod
+    def _inter_tx_variance(txs: list[dict]) -> float:
+        if len(txs) < 2:
+            return 0.0
+        times = sorted(_parse_ts(t["timestamp"]) for t in txs)
+        diffs = [(times[i] - times[i - 1]).total_seconds() for i in range(1, len(times))]
+        return float(np.var(diffs))
+
+    # ── Topology ──────────────────────────────────────────────────────────────
+
+    def _fan_in_score(self, iban: str) -> float:
+        return float(np.clip(self.graph.in_degree(iban) / 30.0, 0, 1)) if iban in self.graph else 0.0
+
+    def _fan_out_score(self, iban: str) -> float:
+        return float(np.clip(self.graph.out_degree(iban) / 30.0, 0, 1)) if iban in self.graph else 0.0
+
+    def _star_topology_score(self, iban: str) -> float:
+        if iban not in self.graph:
+            return 0.0
+        in_d  = self.graph.in_degree(iban)
+        out_d = self.graph.out_degree(iban) or 1
+        return float(np.clip(in_d / out_d / 20.0, 0, 1))
+
+    @staticmethod
+    def _station_score(txs: list[dict], account_id: str) -> float:
+        in_txs  = [(t["amount"], _parse_ts(t["timestamp"])) for t in txs if t.get("receiver_iban") == account_id]
+        out_txs = [(t["amount"], _parse_ts(t["timestamp"])) for t in txs if t.get("sender_iban") == account_id]
+        if not in_txs or not out_txs:
+            return 0.0
+        total_in = sum(a for a, _ in in_txs)
+        forwarded = 0.0
+        for out_amt, out_ts in out_txs:
+            for _, in_ts in in_txs:
+                if 0 <= (out_ts - in_ts).total_seconds() <= 900:
+                    forwarded += out_amt
+                    break
+        return float(np.clip(forwarded / (total_in or 1.0), 0, 1))
+
+    # ── Behavioral ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _amount_vs_baseline(txs: list[dict], account_id: str, baseline: dict | None) -> float:
+        if not baseline:
+            return 1.0
+        avg_bl = float(baseline.get("avg_tx_amount", 0.0)) or 1.0
+        amts = [t["amount"] for t in txs if t.get("sender_iban") == account_id]
+        if not amts:
+            return 1.0
+        return float(np.clip(float(np.mean(amts)) / avg_bl, 0, 100))
+
+    @staticmethod
+    def _new_counterparty_ratio(txs: list[dict], account_id: str, baseline: dict | None) -> float:
+        receivers = [t["receiver_iban"] for t in txs if t.get("sender_iban") == account_id]
+        if not receivers:
+            return 0.0
+        known: list[str] = (baseline or {}).get("known_receivers", [])
+        return float(sum(1 for r in receivers if r not in known) / len(receivers))
+
+    @staticmethod
+    def _geo_dispersion(txs: list[dict], account_id: str) -> float:
+        cptys = (
+            [t["receiver_iban"] for t in txs if t.get("sender_iban") == account_id]
+            + [t["sender_iban"]   for t in txs if t.get("receiver_iban") == account_id]
+        )
+        if not cptys:
+            return 0.0
+        bank_codes = {iban[4:8] for iban in cptys if len(iban) >= 8}
+        return float(np.clip(len(bank_codes) / 10.0, 0, 1))
+
+    # ── Amount helpers ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _structuring_score(amount: float) -> float:
+        prox_50k = max(0.0, 1.0 - abs(amount - 50_000) / 50_000)
+        prox_10k = max(0.0, 1.0 - abs(amount - 10_000) / 10_000)
+        under_50k = float(45_000 <= amount < 50_000)
+        under_10k = float(9_000  <= amount < 10_000)
+        return float(max(prox_50k, prox_10k) * 0.5 + max(under_50k, under_10k) * 0.5)
+
+    # ── Graph export ──────────────────────────────────────────────────────────
+
+    def get_subgraph(self, iban: str, radius: int = 2) -> nx.DiGraph:
+        if iban not in self.graph:
+            return nx.DiGraph()
+        nodes = nx.ego_graph(self.graph, iban, radius=radius, undirected=True).nodes()
+        return self.graph.subgraph(nodes).copy()
+
+    def to_d3(self, subgraph: nx.DiGraph) -> dict:
+        node_list = list(subgraph.nodes())
+        idx = {n: i for i, n in enumerate(node_list)}
+        return {
+            "nodes": [
+                {"id": n, "index": i, "label": n[-8:],
+                 "pagerank": self._pr.get(n, 0.0),
+                 "betweenness": self._bc.get(n, 0.0),
+                 "community": self._communities.get(n, 0)}
+                for i, n in enumerate(node_list)
+            ],
+            "links": [
+                {"source": idx[u], "target": idx[v],
+                 "weight": d.get("weight", 0), "count": d.get("count", 0)}
+                for u, v, d in subgraph.edges(data=True)
+                if u in idx and v in idx
+            ],
+        }
+
+    def to_cytoscape(self, subgraph: nx.DiGraph) -> dict:
+        return {
+            "nodes": [{"data": {"id": n, "label": n[-8:]}} for n in subgraph.nodes()],
+            "edges": [
+                {"data": {"id": f"{u}_{v}", "source": u, "target": v,
+                           "weight": d.get("weight", 0), "count": d.get("count", 0)}}
+                for u, v, d in subgraph.edges(data=True)
+            ],
+        }
+
+
+# ── Utility ───────────────────────────────────────────────────────────────────
+
+def _parse_ts(ts: Any) -> datetime:
+    if isinstance(ts, datetime):
+        return ts
+    try:
+        return datetime.fromisoformat(str(ts))
+    except Exception:
+        return datetime.utcnow()
+
+
+# Module singleton
+graph_engine = GraphEngine()
