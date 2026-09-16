@@ -2,14 +2,15 @@ from pydantic import BaseModel, Field, field_validator
 from datetime import datetime
 from typing import Any
 import uuid
+import re
 
 from app.models.transaction import TransactionChannel
 
 
 class TransactionBase(BaseModel):
-    sender_iban: str = Field(..., min_length=15, max_length=34)
-    receiver_iban: str = Field(..., min_length=15, max_length=34)
-    amount: float = Field(..., gt=0)
+    sender_iban: str = Field(..., min_length=26, max_length=26, pattern=r"^TR\d{24}$")
+    receiver_iban: str = Field(..., min_length=26, max_length=26, pattern=r"^TR\d{24}$")
+    amount: float = Field(..., gt=0, le=1e9)
     currency: str = Field(default="TRY", pattern=r"^[A-Z]{3}$")
     channel: TransactionChannel
     description: str | None = Field(default=None, max_length=500)
@@ -19,14 +20,21 @@ class TransactionBase(BaseModel):
     @classmethod
     def validate_iban(cls, v: str) -> str:
         v = v.replace(" ", "").upper()
-        if not v.startswith("TR") and not v[0].isalpha():
-            raise ValueError("IBAN must start with country code")
+        if not re.match(r"^TR\d{24}$", v):
+            raise ValueError("IBAN must be Turkish format: TR + 24 digits")
         return v
 
     @field_validator("amount")
     @classmethod
     def validate_amount(cls, v: float) -> float:
         return round(v, 2)
+
+    @field_validator("timestamp")
+    @classmethod
+    def validate_timestamp(cls, v: datetime) -> datetime:
+        if v.year < 2000 or v.year > 2100:
+            raise ValueError("Timestamp year must be between 2000 and 2100")
+        return v
 
 
 class TransactionCreate(TransactionBase):

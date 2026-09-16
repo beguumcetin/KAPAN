@@ -24,7 +24,7 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 ## FAZ 1 — Güvenlik (jüri öncesi)
 
-- [ ] **T1.1 Girdi doğrulama** — `schemas/transaction.py`, `schemas/alert.py`, `routes/cases.py`:
+- [x] **T1.1 Girdi doğrulama** ✓ —
   IBAN `^TR\d{24}$`; `amount` üst sınır (ör. 1e9); timestamp 2000–2100; `CaseUpdate.status` Enum; `CaseCreate.summary`, `assigned_to` için `max_length`.
   Kabul: test — `9999` timestamp → 422 (500 değil), `HACKED` status → 422, HTML'li IBAN → 422.
 - [ ] **T1.2 Hata mesajı sızıntısı** — `analytics.py:256` exception metnini döndürmesin.

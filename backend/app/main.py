@@ -52,8 +52,8 @@ app = FastAPI(
         "Gerçek zamanlı AML karar destek sistemi."
     ),
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
+    redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
 )
 
 app.add_middleware(
@@ -71,18 +71,20 @@ app.include_router(accounts.router, prefix=PREFIX)
 app.include_router(cases.router, prefix=PREFIX)
 app.include_router(kpn.router, prefix=PREFIX)
 app.include_router(analytics.router, prefix=PREFIX)
-app.include_router(simulation.router, prefix=PREFIX)
-app.include_router(demo_routes.router, prefix=PREFIX)
 
+# Demo ve simulation endpoints — production'da devre dışı
+if settings.ENVIRONMENT != "production":
+    app.include_router(simulation.router, prefix=PREFIX)
+    app.include_router(demo_routes.router, prefix=PREFIX)
 
-@app.websocket("/ws/demo")
-async def websocket_demo(websocket: WebSocket) -> None:
-    await demo_manager.connect(websocket)
-    try:
-        while True:
-            await websocket.receive_text()
-    except WebSocketDisconnect:
-        await demo_manager.disconnect(websocket)
+    @app.websocket("/ws/demo")
+    async def websocket_demo(websocket: WebSocket) -> None:
+        await demo_manager.connect(websocket)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            await demo_manager.disconnect(websocket)
 
 
 @app.get("/health", tags=["system"])

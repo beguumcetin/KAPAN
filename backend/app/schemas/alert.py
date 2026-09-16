@@ -30,7 +30,7 @@ class AlertRead(BaseModel):
 class AlertUpdate(BaseModel):
     status: AlertStatus | None = None
     analyst_note: str | None = Field(default=None, max_length=5000)
-    assigned_to: str | None = None
+    assigned_to: str | None = Field(default=None, max_length=255)
 
 
 class AlertListResponse(BaseModel):
@@ -53,8 +53,8 @@ class AlertStatsResponse(BaseModel):
 
 class CaseCreate(BaseModel):
     account_id: uuid.UUID
-    analyst_id: str | None = None
-    summary: str | None = None
+    analyst_id: str | None = Field(default=None, max_length=255)
+    summary: str | None = Field(default=None, max_length=5000)
 
 
 class CaseRead(BaseModel):
@@ -63,7 +63,7 @@ class CaseRead(BaseModel):
     id: uuid.UUID
     account_id: uuid.UUID
     analyst_id: str | None
-    status: str
+    status: str = Field(..., max_length=50)
     notes: list[dict[str, Any]]
     summary: str | None
     created_at: datetime
