@@ -167,18 +167,12 @@ class Explainer:
     def load(self, model: Any) -> None:
         try:
             import shap as _shap
-            path = Path(settings.SHAP_EXPLAINER_PATH)
-            if path.exists():
-                with open(path, "rb") as f:
-                    self._shap_explainer = pickle.load(f)
-                logger.info("SHAP explainer loaded from %s.", path)
-            elif model is not None:
+            if model is not None:
                 self._shap_explainer = _shap.TreeExplainer(model)
                 logger.info("SHAP TreeExplainer created from model.")
+                self._shap_loaded = True
             else:
                 logger.warning("No model available — SHAP disabled.")
-                return
-            self._shap_loaded = True
         except Exception as exc:
             logger.error("SHAP init failed: %s", exc)
 
