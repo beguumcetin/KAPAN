@@ -1,4 +1,4 @@
-import { riskColor, riskLabel } from "@/lib/utils";
+import { CHART, RISK_LABEL_TR, levelColor, riskColor, riskLevel } from "@/lib/riskPalette";
 
 interface RiskGaugeProps {
   value: number; // 0-1
@@ -28,13 +28,13 @@ export default function RiskGauge({ value, size = 200 }: RiskGaugeProps) {
     return `M ${s.x} ${s.y} A ${r} ${r} 0 ${large} 1 ${e.x} ${e.y}`;
   };
 
-  // Zone sınırları: 180° + (oran * 180°)
-  // LOW 0-30%: 180→234, MEDIUM 30-60%: 234→288, HIGH 60-85%: 288→333, CRITICAL 85-100%: 333→360
+  // Zone sınırları: 180° + (oran * 180°) — eşikler riskPalette ile aynı
+  // (0.30 / 0.60 / 0.85): 180→234 → 288 → 333 → 360
   const ZONES = [
-    { from: 180, to: 234, color: "#10B981" }, // LOW
-    { from: 234, to: 288, color: "#F59E0B" }, // MEDIUM
-    { from: 288, to: 333, color: "#F97316" }, // HIGH
-    { from: 333, to: 360, color: "#EF4444" }, // CRITICAL
+    { from: 180, to: 234, color: levelColor("LOW") },
+    { from: 234, to: 288, color: levelColor("MEDIUM") },
+    { from: 288, to: 333, color: levelColor("HIGH") },
+    { from: 333, to: 360, color: levelColor("CRITICAL") },
   ];
 
   const needleDeg  = 180 + value * 180;
@@ -51,7 +51,7 @@ export default function RiskGauge({ value, size = 200 }: RiskGaugeProps) {
     <div className="flex flex-col items-center">
       <svg width={size} height={size * 0.78} viewBox={`0 0 ${size} ${size * 0.78}`}>
         {/* Arka plan track */}
-        <path d={arcPath(180, 360)} fill="none" stroke="#1e293b" strokeWidth={sw} strokeLinecap="butt" />
+        <path d={arcPath(180, 360)} fill="none" stroke={CHART.grid} strokeWidth={sw} strokeLinecap="butt" />
 
         {/* Zone segmentleri */}
         {ZONES.map((z, i) => (
@@ -66,26 +66,26 @@ export default function RiskGauge({ value, size = 200 }: RiskGaugeProps) {
         <line x1={tailX} y1={tailY} x2={needleTipX} y2={needleTipY}
               stroke={color} strokeWidth={size * 0.02} strokeLinecap="round" />
         {/* Hub */}
-        <circle cx={cx} cy={cy} r={size * 0.025} fill="#0f172a" stroke={color} strokeWidth={size * 0.01} />
+        <circle cx={cx} cy={cy} r={size * 0.025} fill={CHART.tooltipBg} stroke={color} strokeWidth={size * 0.01} />
 
         {/* Skor */}
         <text x={cx} y={cy - size * 0.14}
-              textAnchor="middle" fill="white"
+              textAnchor="middle" fill={CHART.fg}
               fontSize={size * 0.16} fontWeight="700" fontFamily="Inter">
           {Math.round(value * 100)}
         </text>
         <text x={cx} y={cy + size * 0.13}
               textAnchor="middle" fill={color}
               fontSize={size * 0.065} fontWeight="600" fontFamily="Inter">
-          {riskLabel(value)}
+          {RISK_LABEL_TR[riskLevel(value)]}
         </text>
       </svg>
 
-      <div className="flex gap-4 text-[10px] mt-1">
-        <span className="text-safe">▌ DÜŞÜK</span>
-        <span className="text-warning">▌ ORTA</span>
-        <span className="text-orange-400">▌ YÜKSEK</span>
-        <span className="text-danger">▌ KRİTİK</span>
+      <div className="mt-1 flex gap-4 text-[10px]">
+        <span className="text-risk-low">▌ DÜŞÜK</span>
+        <span className="text-risk-medium">▌ ORTA</span>
+        <span className="text-risk-high">▌ YÜKSEK</span>
+        <span className="text-risk-critical">▌ KRİTİK</span>
       </div>
     </div>
   );

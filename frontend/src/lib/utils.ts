@@ -21,29 +21,11 @@ export function formatNum(n: number | null | undefined): string {
   return new Intl.NumberFormat("tr-TR").format(n ?? 0);
 }
 
-export function riskLabel(score: number | null | undefined): "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" {
-  const s = score ?? 0;
-  if (s < 0.3) return "LOW";
-  if (s < 0.6) return "MEDIUM";
-  if (s < 0.85) return "HIGH";
-  return "CRITICAL";
-}
-
-export function riskColor(score: number | null | undefined): string {
-  const s = score ?? 0;
-  if (s < 0.3) return "#10B981";
-  if (s < 0.6) return "#F59E0B";
-  if (s < 0.85) return "#F97316";
-  return "#EF4444";
-}
-
-export function riskBg(score: number | null | undefined): string {
-  const s = score ?? 0;
-  if (s < 0.3) return "bg-safe/10 text-safe border-safe/30";
-  if (s < 0.6) return "bg-warning/10 text-warning border-warning/30";
-  if (s < 0.85) return "bg-orange-500/10 text-orange-400 border-orange-500/30";
-  return "bg-danger/10 text-danger border-danger/30";
-}
+/**
+ * Risk yardımcıları lib/riskPalette.ts'e taşındı — TEK KAYNAK orası.
+ * Buradaki dışa aktarımlar geriye uyumluluk için yalnızca yeniden ihraçtır.
+ */
+export { riskLevel as riskLabel, riskColor, riskBg, riskText, riskBorder } from "@/lib/riskPalette";
 
 export function relativeTime(iso: string | null | undefined): string {
   if (!iso) return "—";

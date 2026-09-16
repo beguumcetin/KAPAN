@@ -8,9 +8,15 @@ import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import ShapWaterfall from "@/components/ShapWaterfall";
-import { mockTransactions, mockAlerts } from "@/lib/mockData";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { mockTransactions } from "@/lib/mockData";
 import { api } from "@/lib/api";
-import { maskIban, formatTRY, riskColor, riskLabel, relativeTime } from "@/lib/utils";
+import { fetchWithFallback } from "@/lib/fetchWithFallback";
+import { toTransactionViews, toAlertViews } from "@/lib/adapters";
+import type { TransactionView } from "@/types/view";
+import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
+import { RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
 
 const CHANNELS = [
   { value: "", label: "Tüm Kanallar" },
@@ -25,26 +31,41 @@ export default function Live() {
   const navigate = useNavigate();
   const [minRisk, setMinRisk] = useState(0);
   const [channel, setChannel] = useState("");
-  const [selectedTx, setSelectedTx] = useState<typeof mockTransactions[0] | null>(null);
+  const [selectedTx, setSelectedTx] = useState<TransactionView | null>(null);
 
   const { data: txPage } = useQuery({
     queryKey: ["live-tx-full"],
     queryFn: () =>
-      api.listTransactions({ size: "50", order: "desc" })
-        .then((r: any) => r.items ?? r)
-        .catch(() => mockTransactions),
-    initialData: mockTransactions,
+      fetchWithFallback(
+        "transactions",
+        async () =>
+          toTransactionViews(await api.listTransactions({ size: "50", order: "desc" })),
+        { fallback: mockTransactions, emptyValue: [] },
+      ),
     refetchInterval: 3_000,
   });
 
-  const txs = (txPage as typeof mockTransactions).filter(
+  const txs = (txPage?.data ?? []).filter(
     (tx) => tx.risk_score >= minRisk && (!channel || tx.channel === channel)
   );
 
-  // Find alert for selected tx
-  const txAlert = selectedTx
-    ? mockAlerts.find((a) => a.transaction_id === selectedTx.id)
-    : null;
+  // Seçili işlemin SHAP'ı: alerts endpoint'i shap_values taşıyor, oradan gelir.
+  // Eşik altındaki işlemler için alert üretilmediğinden SHAP da saklanmaz.
+  const { data: alertResult, isLoading: alertLoading } = useQuery({
+    queryKey: ["tx-alert", selectedTx?.id],
+    queryFn: () =>
+      fetchWithFallback(
+        "alerts",
+        async () =>
+          toAlertViews(
+            await api.listAlerts({ transaction_id: selectedTx!.id, size: "1" }),
+          ),
+        { fallback: [], emptyValue: [] },
+      ),
+    enabled: !!selectedTx,
+  });
+
+  const txAlert = alertResult?.data[0] ?? null;
 
   return (
     <div className="flex h-full">
@@ -80,6 +101,13 @@ export default function Live() {
         </div>
 
         {/* Table */}
+        {txPage?.isEmpty ? (
+          <EmptyState
+            title="Henüz işlem yok"
+            hint="API çalışıyor ancak veritabanında kayıt yok. Demo senaryosunu başlatın veya simülasyon çalıştırın."
+            className="flex-1"
+          />
+        ) : (
         <Card className="flex-1 overflow-hidden">
           <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-180px)]">
             <table className="w-full text-sm">
@@ -121,14 +149,17 @@ export default function Live() {
                       <td className="px-4 py-3 w-36">
                         <div className="flex items-center gap-2">
                           <Progress value={tx.risk_score} colorByRisk className="flex-1" />
-                          <span className="text-xs font-bold w-8 text-right" style={{ color }}>
+                          <span className="w-8 text-right text-xs font-bold" style={{ color }}>
                             {Math.round(tx.risk_score * 100)}
+                          </span>
+                          <span className="w-12 text-right text-[10px] font-semibold" style={{ color }}>
+                            {RISK_LABEL_TR[riskLevel(tx.risk_score)]}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
-                          {(tx.kpn_codes ?? []).map((k: string) => <KpnBadge key={k} code={k} />)}
+                          {tx.kpn_codes.map((k) => <KpnBadge key={k} code={k} />)}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -144,6 +175,7 @@ export default function Live() {
             </table>
           </div>
         </Card>
+        )}
       </div>
 
       {/* Detail side panel */}
@@ -153,8 +185,13 @@ export default function Live() {
             {/* Risk score header */}
             <div>
               <p className="text-xs text-slate-500 mb-1">Risk Skoru</p>
-              <div className="text-5xl font-black" style={{ color: riskColor(selectedTx.risk_score) }}>
-                {Math.round(selectedTx.risk_score * 100)}
+              <div style={{ color: riskColor(selectedTx.risk_score) }}>
+                <div className="text-5xl font-black leading-none">
+                  {Math.round(selectedTx.risk_score * 100)}
+                </div>
+                <div className="mt-1 text-xs font-semibold">
+                  {RISK_LABEL_TR[riskLevel(selectedTx.risk_score)]}
+                </div>
               </div>
               <SeverityBadge severity={selectedTx.severity} />
             </div>
@@ -175,22 +212,30 @@ export default function Live() {
             </div>
 
             {/* KPN */}
-            {(selectedTx.kpn_codes ?? []).length > 0 && (
+            {selectedTx.kpn_codes.length > 0 && (
               <div>
                 <p className="text-xs text-slate-500 mb-2">KPN Kodları</p>
                 <div className="flex flex-wrap gap-1">
-                  {(selectedTx.kpn_codes ?? []).map((k: string) => <KpnBadge key={k} code={k} />)}
+                  {selectedTx.kpn_codes.map((k) => <KpnBadge key={k} code={k} />)}
                 </div>
               </div>
             )}
 
             {/* SHAP */}
-            {txAlert?.shap_values && (
-              <div>
-                <p className="text-xs text-slate-500 mb-3">SHAP Özellik Etkisi</p>
+            <div>
+              <p className="text-xs text-slate-500 mb-3">SHAP Özellik Etkisi</p>
+              {alertLoading ? (
+                <Skeleton className="h-32 rounded-xl" />
+              ) : txAlert?.shap_values ? (
                 <ShapWaterfall shapValues={txAlert.shap_values} topN={6} />
-              </div>
-            )}
+              ) : (
+                <EmptyState
+                  title="SHAP açıklaması yok"
+                  hint="Bu işlem uyarı eşiğinin altında — SHAP açıklaması yalnızca uyarı üretilen işlemler için saklanıyor."
+                  className="border-0 bg-transparent p-4"
+                />
+              )}
+            </div>
 
             {/* Links */}
             <div className="space-y-2 pt-2">

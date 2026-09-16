@@ -8,7 +8,12 @@ import {
   ArrowUpRight, Circle,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CHART, RISK_LABEL_TR, riskLevel } from "@/lib/riskPalette";
+import { fetchWithFallback } from "@/lib/fetchWithFallback";
+import { toDashboardView, toTimeseriesViews, toTransactionViews } from "@/lib/adapters";
 import { mockDashboardStats, mockTimeseries, mockTransactions } from "@/lib/mockData";
+import { emptyDashboardView } from "@/lib/emptyViews";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,73 +49,60 @@ function MetricCard({
 }
 
 export default function Dashboard() {
+  // Model AUC eğitim çıktısıdır, dashboard endpoint'i döndürmez —
+  // gerçek kaynağından (metrics.json) alınır.
+  const { data: modelMetrics } = useQuery({
+    queryKey: ["model-metrics"],
+    queryFn: () => api.getModelMetrics(),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+
   const { data: stats, isLoading } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () =>
-      api.getDashboard()
-        .then((r: any) => {
-          const rd = r.risk_distribution ?? {};
-          const apiHasData = !!(r.total_transactions_24h || r.avg_risk_score);
-          if (!apiHasData) return mockDashboardStats;
-          return {
-            ...mockDashboardStats,
-            ...r,
-            risk_distribution: {
-              LOW:      rd.LOW      || rd.low      || mockDashboardStats.risk_distribution.LOW,
-              MEDIUM:   rd.MEDIUM   || rd.medium   || mockDashboardStats.risk_distribution.MEDIUM,
-              HIGH:     rd.HIGH     || rd.high     || mockDashboardStats.risk_distribution.HIGH,
-              CRITICAL: rd.CRITICAL || rd.critical || mockDashboardStats.risk_distribution.CRITICAL,
-            },
-            top_kpn_codes:          Array.isArray(r.top_kpn_codes) && r.top_kpn_codes.length
-                                      ? r.top_kpn_codes
-                                      : mockDashboardStats.top_kpn_codes,
-            model_auc:              r.model_auc              || mockDashboardStats.model_auc,
-            avg_risk_score:         r.avg_risk_score         || mockDashboardStats.avg_risk_score,
-            total_transactions_24h: r.total_transactions_24h || mockDashboardStats.total_transactions_24h,
-            total_volume_24h:       r.total_volume_24h       || mockDashboardStats.total_volume_24h,
-            alerts_open:            r.alerts_open            ?? mockDashboardStats.alerts_open,
-            alerts_critical:        r.alerts_critical        ?? mockDashboardStats.alerts_critical,
-          };
-        })
-        .catch(() => mockDashboardStats),
-    initialData: mockDashboardStats,
+      fetchWithFallback(
+        "analytics/dashboard",
+        async () =>
+          toDashboardView(await api.getDashboard(), { model_auc: 0 }),
+        { fallback: mockDashboardStats },
+      ),
     refetchInterval: 5_000,
   });
 
   const { data: timeseries } = useQuery({
     queryKey: ["timeseries"],
-    queryFn: () => api.getTimeseries(24).catch(() => mockTimeseries),
-    initialData: mockTimeseries,
+    queryFn: () =>
+      fetchWithFallback(
+        "analytics/timeseries",
+        async () => toTimeseriesViews(await api.getTimeseries(24)),
+        { fallback: mockTimeseries, emptyValue: [] },
+      ),
     refetchInterval: 30_000,
   });
 
   const { data: txPage } = useQuery({
     queryKey: ["live-tx"],
     queryFn: () =>
-      api.listTransactions({ size: "10", order: "desc" })
-        .then((r: any) => {
-          const items: unknown[] = r.items ?? r ?? [];
-          return (Array.isArray(items) ? items : []).map((tx: any) => ({
-            ...tx,
-            risk_score:    tx.risk_score    ?? 0,
-            amount:        tx.amount        ?? 0,
-            sender_iban:   tx.sender_iban   ?? "",
-            receiver_iban: tx.receiver_iban ?? "",
-            created_at:    tx.created_at    ?? tx.timestamp ?? new Date().toISOString(),
-            kpn_codes:     Array.isArray(tx.kpn_codes) ? tx.kpn_codes : [],
-          }));
-        })
-        .catch(() => mockTransactions),
-    initialData: mockTransactions,
+      fetchWithFallback(
+        "transactions",
+        async () =>
+          toTransactionViews(await api.listTransactions({ size: "10", order: "desc" })),
+        { fallback: mockTransactions, emptyValue: [] },
+      ),
     refetchInterval: 3_000,
   });
 
-  const s = stats as typeof mockDashboardStats;
-  const ts = timeseries as typeof mockTimeseries;
-  const txs = txPage as typeof mockTransactions;
+  const s = stats?.data ?? emptyDashboardView;
+  const modelAuc = modelMetrics?.roc_auc ?? null;
+  const ts = timeseries?.data ?? [];
+  const txs = txPage?.data ?? [];
+  const txsEmpty = txPage?.isEmpty ?? false;
 
-  const riskPct = ((s.risk_distribution.HIGH + s.risk_distribution.CRITICAL) /
-    Object.values(s.risk_distribution).reduce((a, b) => a + b, 0) * 100).toFixed(1);
+  const riskTotal = Object.values(s.risk_distribution).reduce((a, b) => a + b, 0);
+  const riskPct = riskTotal
+    ? ((s.risk_distribution.HIGH + s.risk_distribution.CRITICAL) / riskTotal * 100).toFixed(1)
+    : "0.0";
 
   const tsData = ts.map((t) => ({
     time: new Date(t.bucket).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
@@ -140,7 +132,7 @@ export default function Dashboard() {
         <MetricCard icon={Activity}      label="Toplam İşlem (24s)"  value={formatNum(s.total_transactions_24h)} sub={formatTRY(s.total_volume_24h)} loading={isLoading} />
         <MetricCard icon={TrendingUp}    label="Riskli İşlem"        value={`${s.risk_distribution.HIGH + s.risk_distribution.CRITICAL}`} sub={`${riskPct}% oran`} accent="text-warning" loading={isLoading} />
         <MetricCard icon={AlertTriangle} label="Aktif Alert"         value={String(s.alerts_open)} sub={`${s.alerts_critical} kritik`} accent="text-danger" loading={isLoading} />
-        <MetricCard icon={Cpu}           label="Model AUC"           value={s.model_auc.toFixed(4)} sub="99k veri, GridSearch" accent="text-brand" loading={isLoading} />
+        <MetricCard icon={Cpu}           label="Model AUC"           value={modelAuc?.toFixed(4) ?? "—"} sub={modelMetrics ? `${formatNum(modelMetrics.evaluation_set?.n_samples ?? modelMetrics.n_val)} örnek değerlendirme` : "metrics.json okunamadı"} accent="text-brand" loading={isLoading} />
       </div>
 
       {/* Middle row */}
@@ -169,24 +161,24 @@ export default function Dashboard() {
               <AreaChart data={tsData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="riskGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#EF4444" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="#EF4444" stopOpacity={0} />
+                    <stop offset="5%" stopColor={CHART.accent} stopOpacity={0.25} />
+                    <stop offset="95%" stopColor={CHART.accent} stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="countGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0EA5E9" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#0EA5E9" stopOpacity={0} />
+                    <stop offset="5%" stopColor={CHART.neutral} stopOpacity={0.2} />
+                    <stop offset="95%" stopColor={CHART.neutral} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="time" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} interval={5} />
-                <YAxis yAxisId="left" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} />
-                <YAxis yAxisId="right" orientation="right" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                <XAxis dataKey="time" tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} interval={5} />
+                <YAxis yAxisId="left" tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} axisLine={false} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip
-                  contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }}
-                  labelStyle={{ color: "#94a3b8" }}
+                  contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 12 }}
+                  labelStyle={{ color: CHART.tooltipLabel }}
                 />
-                <Area yAxisId="right" type="monotone" dataKey="count" stroke="#0EA5E9" fill="url(#countGrad)" strokeWidth={1.5} name="İşlem" />
-                <Area yAxisId="left" type="monotone" dataKey="risk" stroke="#EF4444" fill="url(#riskGrad)" strokeWidth={2} name="Risk %" />
+                <Area yAxisId="right" type="monotone" dataKey="count" stroke={CHART.neutral} fill="url(#countGrad)" strokeWidth={1.5} name="İşlem" />
+                <Area yAxisId="left" type="monotone" dataKey="risk" stroke={CHART.accent} fill="url(#riskGrad)" strokeWidth={2} name="Risk %" />
               </AreaChart>
             </ResponsiveContainer>
           </CardContent>
@@ -201,14 +193,14 @@ export default function Dashboard() {
           <CardContent>
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={kpnData} layout="vertical" margin={{ top: 0, right: 20, left: 10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
-                <XAxis type="number" tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="name" width={70} tick={{ fill: "#94a3b8", fontSize: 11, fontFamily: "monospace" }} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} horizontal={false} />
+                <XAxis type="number" tick={{ fill: CHART.axis, fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis type="category" dataKey="name" width={70} tick={{ fill: CHART.neutralStrong, fontSize: 11, fontFamily: "monospace" }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 12 }}
-                  cursor={{ fill: "rgba(14,165,233,0.07)" }}
+                  contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 12 }}
+                  cursor={{ fill: "rgba(148,163,184,0.06)" }}
                 />
-                <Bar dataKey="count" fill="#0EA5E9" fillOpacity={0.8} radius={[0, 4, 4, 0]} barSize={14} name="Tetiklenme" />
+                <Bar dataKey="count" fill={CHART.accent} fillOpacity={0.8} radius={[0, 4, 4, 0]} barSize={14} name="Tetiklenme" />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -226,6 +218,12 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent>
+            {txsEmpty ? (
+              <EmptyState
+                title="Henüz işlem yok"
+                hint="Sistem canlı ama veritabanında kayıt yok. Sol menüden demo senaryosunu başlatın ya da simülasyon çalıştırın."
+              />
+            ) : (
             <div className="space-y-1">
               {txs.slice(0, 8).map((tx) => {
                 const c = riskColor(tx.risk_score);
@@ -233,7 +231,7 @@ export default function Dashboard() {
                   <div
                     key={tx.id}
                     className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-800 transition-colors group"
-                    style={{ borderLeft: `2px solid ${c}20` }}
+                    style={{ borderLeft: `2px solid ${c}`, borderLeftWidth: 2, opacity: 1 }}
                   >
                     <Circle size={8} fill={c} stroke="none" className="shrink-0 opacity-80" />
                     <span className="text-xs text-slate-500 w-16 shrink-0 tabular-nums">
@@ -249,11 +247,14 @@ export default function Dashboard() {
                     <span className="text-xs font-semibold text-slate-200 w-24 text-right shrink-0">
                       {formatTRY(tx.amount)}
                     </span>
-                    <span className="text-xs font-bold w-10 text-right shrink-0" style={{ color: c }}>
+                    <span className="w-10 shrink-0 text-right text-xs font-bold" style={{ color: c }}>
                       {Math.round(tx.risk_score * 100)}
                     </span>
+                    <span className="w-12 shrink-0 text-right text-[10px] font-semibold" style={{ color: c }}>
+                      {RISK_LABEL_TR[riskLevel(tx.risk_score)]}
+                    </span>
                     <div className="flex gap-1 shrink-0">
-                      {(tx.kpn_codes ?? []).slice(0, 2).map((k: string) => (
+                      {tx.kpn_codes.slice(0, 2).map((k) => (
                         <KpnBadge key={k} code={k} />
                       ))}
                     </div>
@@ -261,6 +262,7 @@ export default function Dashboard() {
                 );
               })}
             </div>
+            )}
           </CardContent>
         </Card>
       </div>

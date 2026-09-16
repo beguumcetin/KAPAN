@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Sequence
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import desc, func, select
+from sqlalchemy import Select, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.alert import Alert, AlertSeverity, AlertStatus
+from app.models.transaction import Transaction
 from app.schemas.alert import (
     AlertListResponse,
     AlertRead,
@@ -20,10 +21,55 @@ from app.schemas.alert import (
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
 
+# ── Join yardımcıları ─────────────────────────────────────────────────────────
+#
+# AlertRead artık account_iban ve risk_score taşıyor. Bu iki alan alerts
+# tablosunda yok; ilgili işlemden tek bir join ile gelir (N+1 yok).
+
+_JOIN_ON = Alert.transaction_id == Transaction.id
+
+
+def _alert_select() -> Select:
+    return (
+        select(Alert, Transaction.sender_iban, Transaction.risk_score)
+        .join(Transaction, _JOIN_ON)
+    )
+
+
+def _to_alert_read(alert: Alert, account_iban: str, risk_score: float) -> AlertRead:
+    return AlertRead(
+        id=alert.id,
+        transaction_id=alert.transaction_id,
+        account_iban=account_iban,
+        risk_score=float(risk_score or 0.0),
+        kpn_code=alert.kpn_code,
+        kpn_description=alert.kpn_description,
+        severity=alert.severity,
+        shap_values=alert.shap_values,
+        explanation=alert.explanation,
+        analyst_note=alert.analyst_note,
+        status=alert.status,
+        assigned_to=alert.assigned_to,
+        created_at=alert.created_at,
+        updated_at=alert.updated_at,
+        closed_at=alert.closed_at,
+    )
+
+
+async def _load_alert_read(alert_id: uuid.UUID, db: AsyncSession) -> AlertRead | None:
+    row = (await db.execute(_alert_select().where(Alert.id == alert_id))).first()
+    if row is None:
+        return None
+    alert, iban, risk = row
+    return _to_alert_read(alert, iban, risk)
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
 @router.get(
     "/",
     response_model=AlertListResponse,
-    summary="Alert listesi — filtreleme: status, severity, kpn_code",
+    summary="Alert listesi — filtre: status, severity, kpn_code, account_iban, transaction_id",
 )
 async def list_alerts(
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -32,6 +78,8 @@ async def list_alerts(
     status: AlertStatus | None = None,
     severity: AlertSeverity | None = None,
     kpn_code: str | None = None,
+    account_iban: str | None = None,
+    transaction_id: uuid.UUID | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
 ) -> AlertListResponse:
@@ -40,25 +88,39 @@ async def list_alerts(
     ```bash
     curl "http://localhost:8000/api/v1/alerts/?status=OPEN&severity=CRITICAL"
     curl "http://localhost:8000/api/v1/alerts/?kpn_code=KPN-103&size=10"
+    curl "http://localhost:8000/api/v1/alerts/?account_iban=TR33...0001"
     ```
     """
-    q = select(Alert).order_by(desc(Alert.created_at))
+    conditions = []
     if status:
-        q = q.where(Alert.status == status)
+        conditions.append(Alert.status == status)
     if severity:
-        q = q.where(Alert.severity == severity)
+        conditions.append(Alert.severity == severity)
     if kpn_code:
-        q = q.where(Alert.kpn_code == kpn_code)
+        conditions.append(Alert.kpn_code == kpn_code)
+    if account_iban:
+        conditions.append(Transaction.sender_iban == account_iban)
+    if transaction_id:
+        conditions.append(Alert.transaction_id == transaction_id)
     if start_date:
-        q = q.where(Alert.created_at >= start_date)
+        conditions.append(Alert.created_at >= start_date)
     if end_date:
-        q = q.where(Alert.created_at <= end_date)
+        conditions.append(Alert.created_at <= end_date)
 
-    total = int((await db.execute(select(func.count()).select_from(q.subquery()))).scalar_one())
-    items = (await db.execute(q.offset((page - 1) * size).limit(size))).scalars().all()
+    total = int((await db.execute(
+        select(func.count(Alert.id)).join(Transaction, _JOIN_ON).where(*conditions)
+    )).scalar_one())
+
+    rows: Sequence = (await db.execute(
+        _alert_select()
+        .where(*conditions)
+        .order_by(desc(Alert.created_at))
+        .offset((page - 1) * size)
+        .limit(size)
+    )).all()
 
     return AlertListResponse(
-        items=[AlertRead.model_validate(a) for a in items],
+        items=[_to_alert_read(a, iban, risk) for a, iban, risk in rows],
         total=total, page=page, size=size,
     )
 
@@ -110,11 +172,10 @@ async def get_alert(
     curl http://localhost:8000/api/v1/alerts/<alert_id>
     ```
     """
-    res = await db.execute(select(Alert).where(Alert.id == alert_id))
-    alert = res.scalar_one_or_none()
-    if not alert:
+    alert_read = await _load_alert_read(alert_id, db)
+    if not alert_read:
         raise HTTPException(status_code=404, detail="Alert not found")
-    return AlertRead.model_validate(alert)
+    return alert_read
 
 
 @router.patch(
@@ -150,7 +211,11 @@ async def update_alert_status(
         alert.assigned_to = payload.assigned_to
 
     await db.flush()
-    return AlertRead.model_validate(alert)
+
+    alert_read = await _load_alert_read(alert_id, db)
+    if not alert_read:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return alert_read
 
 
 # PATCH /{id} alias (legacy)

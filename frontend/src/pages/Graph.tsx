@@ -1,102 +1,42 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Lock, ExternalLink, RefreshCw } from "lucide-react";
-import NetworkGraph, { type GraphNode, type GraphLink } from "@/components/NetworkGraph";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
+import { Search, RefreshCw } from "lucide-react";
+import NetworkGraph from "@/components/NetworkGraph";
+import type { GraphNode } from "@/types/api";
+import NodePanel from "@/components/NodePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
-import { mockNetworkGraph, MOCK_IBANS } from "@/lib/mockData";
+import { mockNetworkGraph } from "@/lib/mockData";
 import { api } from "@/lib/api";
-import { maskIban, formatTRY, riskColor, riskLabel } from "@/lib/utils";
-import { useNavigate as useNav } from "react-router-dom";
+import { fetchWithFallback } from "@/lib/fetchWithFallback";
+import { toNetworkGraphView } from "@/lib/adapters";
+import { emptyNetworkGraphView } from "@/lib/emptyViews";
+import { EmptyState } from "@/components/ui/empty-state";
 
-function NodePanel({ node, onClose }: { node: GraphNode; onClose: () => void }) {
-  const navigate = useNavigate();
-  const color = riskColor(node.risk_score);
-  const label = riskLabel(node.risk_score);
-
-  return (
-    <Card className="flex flex-col h-full border-l border-slate-700 rounded-none rounded-r-xl animate-slide-in">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle>Hesap Detayı</CardTitle>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-300 text-lg leading-none">×</button>
-        </div>
-      </CardHeader>
-      <CardContent className="flex-1 overflow-y-auto space-y-5">
-        {/* Risk score large */}
-        <div className="rounded-xl border p-4 text-center" style={{ borderColor: `${color}30`, background: `${color}08` }}>
-          <p className="text-4xl font-bold" style={{ color }}>
-            {Math.round(node.risk_score * 100)}
-          </p>
-          <p className="text-xs mt-1" style={{ color }}>{label}</p>
-        </div>
-
-        {/* IBAN */}
-        <div>
-          <p className="text-xs text-slate-500 mb-1">IBAN</p>
-          <p className="font-mono text-sm text-slate-200 break-all">{node.id}</p>
-        </div>
-
-        {/* Metrics */}
-        <div className="space-y-2">
-          {[
-            { label: "Tip", value: node.type.replace("_", " "), mono: false },
-            { label: "PageRank", value: node.pagerank.toFixed(5), mono: true },
-            { label: "Arasındalık", value: node.betweenness.toFixed(5), mono: true },
-            { label: "Topluluk", value: String(node.community), mono: true },
-          ].map(({ label, value, mono }) => (
-            <div key={label} className="flex justify-between items-center text-sm">
-              <span className="text-slate-500">{label}</span>
-              <span className={`${mono ? "font-mono" : ""} text-slate-200 capitalize`}>{value}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Risk bar */}
-        <div>
-          <p className="text-xs text-slate-500 mb-2">Risk Skoru</p>
-          <Progress value={node.risk_score} colorByRisk showLabel />
-        </div>
-
-        {/* Actions */}
-        <div className="space-y-2 pt-2">
-          <Button
-            variant="primary"
-            className="w-full"
-            onClick={() => navigate(`/accounts/${node.id}`)}
-          >
-            <ExternalLink size={14} />
-            Hesap Profilini Aç
-          </Button>
-          <Button variant="danger" className="w-full">
-            <Lock size={14} />
-            Hesabı Kilitle (Case Aç)
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
+/** Demo senaryosunun ana hesabı — mock IBAN'lar veritabanında yok. */
+const DEFAULT_IBAN = "TR330006200519786457000001";
 
 export default function Graph() {
   const { iban: paramIban } = useParams();
   const navigate = useNavigate();
-  const [searchIban, setSearchIban] = useState(paramIban ?? MOCK_IBANS.STATION);
-  const [activeIban, setActiveIban] = useState(paramIban ?? MOCK_IBANS.STATION);
+  const [searchIban, setSearchIban] = useState(paramIban ?? DEFAULT_IBAN);
+  const [activeIban, setActiveIban] = useState(paramIban ?? DEFAULT_IBAN);
   const [radius, setRadius] = useState(2);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
 
   const { data: graphData, isLoading, refetch } = useQuery({
     queryKey: ["graph", activeIban, radius],
-    queryFn: () => api.getAccountGraph(activeIban, radius).catch(() => mockNetworkGraph),
-    initialData: mockNetworkGraph,
+    queryFn: () =>
+      fetchWithFallback(
+        "accounts/graph",
+        async () => toNetworkGraphView(await api.getAccountGraph(activeIban, radius)),
+        { fallback: mockNetworkGraph, emptyValue: emptyNetworkGraphView },
+      ),
   });
 
-  const g = graphData as typeof mockNetworkGraph;
+  const g = graphData?.data ?? emptyNetworkGraphView;
+  const graphEmpty = graphData?.isEmpty ?? false;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,10 +90,17 @@ export default function Graph() {
             <div className="flex items-center justify-center h-full text-slate-500 text-sm">
               Graf yükleniyor…
             </div>
+          ) : graphEmpty ? (
+            <div className="flex h-full items-center justify-center p-8">
+              <EmptyState
+                title="Bu IBAN için işlem bulunamadı"
+                hint="Hesabın son 1000 işlemi içinde kayıt yok. Farklı bir IBAN arayın ya da demo senaryosunu başlatın."
+              />
+            </div>
           ) : (
             <NetworkGraph
-              nodes={g.nodes as GraphNode[]}
-              links={g.links as unknown as GraphLink[]}
+              nodes={g.nodes}
+              links={g.links}
               onNodeClick={setSelectedNode}
               selectedId={selectedNode?.id}
             />

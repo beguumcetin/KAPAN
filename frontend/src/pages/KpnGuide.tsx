@@ -1,4 +1,5 @@
-import { KPN_DEFINITIONS, Severity } from "@/lib/kpnData";
+import type { Severity } from "@/lib/kpnData";
+import { useKpnRules } from "@/lib/useKpnRules";
 import { cn } from "@/lib/utils";
 
 const SEVERITY_ORDER: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
@@ -17,25 +18,33 @@ const severityBar: Record<Severity, string> = {
   LOW:      "bg-slate-600",
 };
 
-const sorted = [...KPN_DEFINITIONS].sort(
+const sortDefs = (defs: { code: string; severity: Severity }[]) => [...defs].sort(
   (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity)
 );
 
 export default function KpnGuide() {
+  const { definitions, isFallback, isLoading } = useKpnRules();
+  const sorted = sortDefs(definitions) as typeof definitions;
+
   return (
     <div className="p-6 space-y-6 animate-fade-in max-w-4xl">
       {/* Header */}
       <div>
         <h1 className="text-xl font-bold text-slate-100">KPN Kod Rehberi</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Kara Para Nitelendirme (KPN) kural motoru — {KPN_DEFINITIONS.length} aktif tipoloji
+          Kara Para Nitelendirme (KPN) kural motoru — {definitions.length} aktif tipoloji
         </p>
+        {isFallback && !isLoading && (
+          <p className="mt-1 text-[11px] text-risk-high">
+            Kural motoruna ulaşılamadı — yerel yedek katalog gösteriliyor.
+          </p>
+        )}
       </div>
 
       {/* Severity summary */}
       <div className="grid grid-cols-4 gap-3">
         {SEVERITY_ORDER.map((sev) => {
-          const count = KPN_DEFINITIONS.filter((d) => d.severity === sev).length;
+          const count = definitions.filter((d) => d.severity === sev).length;
           return (
             <div
               key={sev}

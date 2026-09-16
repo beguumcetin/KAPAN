@@ -12,7 +12,7 @@ from app.services.sliding_window import sliding_window
 from app.services.ml_engine import ml_engine
 from app.services.explainer import explainer
 from app.services.demo_manager import demo_manager
-from app.api.routes import transactions, alerts, accounts, analytics, simulation
+from app.api.routes import transactions, alerts, accounts, analytics, cases, kpn, simulation
 from app.api.routes import demo as demo_routes
 
 logging.basicConfig(
@@ -68,6 +68,8 @@ PREFIX = settings.API_V1_PREFIX
 app.include_router(transactions.router, prefix=PREFIX)
 app.include_router(alerts.router, prefix=PREFIX)
 app.include_router(accounts.router, prefix=PREFIX)
+app.include_router(cases.router, prefix=PREFIX)
+app.include_router(kpn.router, prefix=PREFIX)
 app.include_router(analytics.router, prefix=PREFIX)
 app.include_router(simulation.router, prefix=PREFIX)
 app.include_router(demo_routes.router, prefix=PREFIX)

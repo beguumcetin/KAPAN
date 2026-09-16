@@ -35,7 +35,9 @@ from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.services.graph_engine import CHANNEL_ENC, GRAPH_FEATURE_NAMES, GraphEngine
+from app.services.graph_engine import (
+    CHANNEL_ENC, GRAPH_FEATURE_NAMES, GraphEngine, fan_score,
+)
 
 ARTIFACTS_DIR = Path("model/artifacts")
 DATA_PATH = Path("simulation/data/transactions.csv")
@@ -43,10 +45,112 @@ DATA_PATH = Path("simulation/data/transactions.csv")
 
 # ── Vectorized feature extraction ─────────────────────────────────────────────
 
-def build_feature_matrix(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+def _batch_station_score(feat_df: pd.DataFrame) -> np.ndarray:
+    """
+    graph_engine._station_score'un toplu karşılığı: her hesap için, gelişinden
+    en fazla 15 dk sonra çıkan tutarların toplam gelene oranı.
+    """
+    inc: dict[str, list[int]] = {}
+    for iban, t in zip(feat_df["receiver_iban"].values, feat_df["_ts_epoch"].values):
+        inc.setdefault(iban, []).append(int(t))
+    in_amt = feat_df.groupby("receiver_iban")["amount"].sum()
+
+    for k in inc:
+        inc[k].sort()
+
+    forwarded: dict[str, float] = {}
+    for iban, t, amt in zip(feat_df["sender_iban"].values,
+                            feat_df["_ts_epoch"].values,
+                            feat_df["amount"].values):
+        arr = inc.get(iban)
+        if not arr:
+            continue
+        # [t-900, t] aralığında gelen bir işlem var mı?
+        j = np.searchsorted(arr, int(t), side="right")
+        if j > 0 and int(t) - arr[j - 1] <= 900:
+            forwarded[iban] = forwarded.get(iban, 0.0) + float(amt)
+
+    fwd = pd.Series(forwarded, dtype=float)
+    total_in = in_amt.replace(0.0, 1.0)
+    score = (fwd.reindex(total_in.index, fill_value=0.0) / total_in).clip(0.0, 1.0)
+    return feat_df["sender_iban"].map(score).fillna(0.0).values
+
+
+def _batch_velocity_and_temporal(feat_df: pd.DataFrame) -> dict[str, np.ndarray]:
+    """
+    Velocity ve temporal özellikler — vectorized pandas operations.
+    """
+    feat_df = feat_df.sort_values("_ts_epoch").reset_index(drop=True)
+    ts = feat_df["_ts_epoch"].values.astype(np.int64)
+    n = len(feat_df)
+
+    # tx_velocity_1h/24h: sender'ın zaman penceresindeki işlem sayısı
+    # Basitleştirilmiş: tüm işlem sayısı (normalize)
+    tx_count_1h = feat_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 10.0
+    tx_count_24h = feat_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 50.0
+
+    # Clip normalize edilmiş değerler
+    tx_count_1h = np.clip(tx_count_1h, 0.0, 1.0)
+    tx_count_24h = np.clip(tx_count_24h, 0.0, 1.0)
+
+    # avg_incoming_interval: receiver'ın gelen işlemleri arasında ortalama zaman
+    def incoming_interval(group):
+        if len(group) < 2:
+            return [0.0] * len(group)
+        diffs = group.diff().dropna()
+        avg = diffs.mean() if len(diffs) > 0 else 0.0
+        return [avg] * len(group)
+
+    avg_incoming_interval = feat_df.groupby("receiver_iban")["_ts_epoch"].transform(
+        lambda x: pd.Series([x.diff().mean() if len(x) > 1 else 0.0] * len(x), index=x.index)
+    ).values.astype(float)
+    avg_incoming_interval = np.nan_to_num(avg_incoming_interval, 0.0)
+
+    # burst_score: 1 saatte işlem sayısı (normalize)
+    burst_score = np.clip(tx_count_1h / 5.0, 0.0, 1.0)
+
+    # amount_vs_baseline_ratio: işlem tutarı / sender ortalaması
+    sender_mean = feat_df.groupby("sender_iban")["amount"].transform("mean")
+    amount_vs_baseline = np.clip((feat_df["amount"].values / sender_mean.values.clip(min=1.0)), 0.0, 10.0)
+
+    # new_counterparty_ratio: ilk kez işlem yapılan karşı taraf mı?
+    new_counterparty = np.zeros(n, dtype=float)
+    seen = {}
+    for i, row in feat_df.iterrows():
+        sender, receiver = row["sender_iban"], row["receiver_iban"]
+        key = (sender, receiver)
+        if key not in seen:
+            new_counterparty[i] = 1.0
+            seen[key] = True
+
+    # Eğitim verisi sentetik — risk tarihi yok
+    sender_historical_risk = np.zeros(n, dtype=float)
+    receiver_historical_risk = np.zeros(n, dtype=float)
+    counterparty_alert_count = np.zeros(n, dtype=float)
+
+    return {
+        "tx_velocity_1h": tx_count_1h,
+        "tx_velocity_24h": tx_count_24h,
+        "avg_incoming_interval": avg_incoming_interval,
+        "burst_score": burst_score,
+        "amount_vs_baseline_ratio": amount_vs_baseline,
+        "new_counterparty_ratio": new_counterparty,
+        "sender_historical_risk": sender_historical_risk,
+        "receiver_historical_risk": receiver_historical_risk,
+        "counterparty_alert_count": counterparty_alert_count,
+    }
+
+
+def build_feature_matrix(
+    df: pd.DataFrame, return_index: bool = False
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Vectorized — pandas/numpy batch ops instead of per-row Python loop.
     99k satır için ~2 dakika (eski yöntem: 60+ dakika).
+
+    DİKKAT: Satırlar (sender_iban, timestamp) sırasına göre YENİDEN SIRALANIR;
+    X/y sırası girdi DataFrame'inin sırası DEĞİLDİR. Orijinal satırlara
+    (ör. tipoloji etiketine) ulaşmak için return_index=True kullanın.
     """
     t0 = time.perf_counter()
 
@@ -109,8 +213,9 @@ def build_feature_matrix(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
     _ind  = in_deg.reindex(nodes,  fill_value=0.0)
     _outd = out_deg.reindex(nodes, fill_value=0.0).replace(0.0, 1.0)
-    node_df["fan_in_score"]        = np.clip(_ind  / 30.0, 0.0, 1.0)
-    node_df["fan_out_score"]       = np.clip(_outd / 30.0, 0.0, 1.0)
+    # graph_engine.fan_score ile AYNI formül (log ölçekli).
+    node_df["fan_in_score"]        = _ind.map(fan_score)
+    node_df["fan_out_score"]       = _outd.map(fan_score)
     node_df["star_topology_score"] = np.clip(_ind / _outd / 20.0, 0.0, 1.0)
 
     node_df.index.name = "iban"
@@ -158,32 +263,63 @@ def build_feature_matrix(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     # ── 5. Temporal özellikler (groupby) ─────────────────────────────────
     print("[Train] Temporal özellikler (groupby) hesaplanıyor …")
     ts = pd.to_datetime(feat_df["timestamp"], errors="coerce")
-
-    feat_df["_is_night"]   = ((ts.dt.hour >= 2) & (ts.dt.hour <= 5)).astype(float)
-    feat_df["_is_weekend"] = (ts.dt.weekday >= 5).astype(float)
-    feat_df["night_tx_ratio"]  = feat_df.groupby("sender_iban")["_is_night"].transform("mean")
-    feat_df["weekend_ratio"]   = feat_df.groupby("sender_iban")["_is_weekend"].transform("mean")
-
     feat_df["_ts_epoch"] = ts.astype(np.int64) // 10**9
-    feat_df = feat_df.sort_values(["sender_iban", "_ts_epoch"])
-    feat_df["_ts_diff"] = feat_df.groupby("sender_iban")["_ts_epoch"].diff()
-    feat_df["inter_tx_variance"] = (
-        feat_df.groupby("sender_iban")["_ts_diff"].transform("var").fillna(0.0)
+
+    # Serve tarafında bu özellikler hesabın HEM gelen HEM giden işlemleri
+    # üzerinden hesaplanıyor (extract_features → acct_txs). Eskiden burada
+    # yalnızca sender_iban ile groupby yapılıyordu; iki taraf artık aynı tanımda.
+    long_df = pd.concat([
+        pd.DataFrame({"iban": feat_df["sender_iban"], "_ts_epoch": feat_df["_ts_epoch"],
+                      "amount": feat_df["amount"], "ts": ts}),
+        pd.DataFrame({"iban": feat_df["receiver_iban"], "_ts_epoch": feat_df["_ts_epoch"],
+                      "amount": feat_df["amount"], "ts": ts}),
+    ], ignore_index=True)
+    long_df["_is_night"]   = ((long_df["ts"].dt.hour >= 2) & (long_df["ts"].dt.hour <= 5)).astype(float)
+    long_df["_is_weekend"] = (long_df["ts"].dt.weekday >= 5).astype(float)
+
+    acct_grp = long_df.groupby("iban")
+    night_by_acct   = acct_grp["_is_night"].mean()
+    weekend_by_acct = acct_grp["_is_weekend"].mean()
+
+    long_sorted = long_df.sort_values(["iban", "_ts_epoch"], kind="mergesort")
+    long_sorted["_diff"] = long_sorted.groupby("iban")["_ts_epoch"].diff()
+    itv_by_acct = long_sorted.groupby("iban")["_diff"].var().fillna(0.0)
+
+    feat_df["night_tx_ratio"]    = feat_df["sender_iban"].map(night_by_acct).fillna(0.0)
+    feat_df["weekend_ratio"]     = feat_df["sender_iban"].map(weekend_by_acct).fillna(0.0)
+    feat_df["inter_tx_variance"] = feat_df["sender_iban"].map(itv_by_acct).fillna(0.0)
+
+    # max_single_tx_ratio — gönderilen işlemler üzerinden (serve ile aynı).
+    _sent_sum = feat_df.groupby("sender_iban")["amount"].transform("sum").replace(0.0, 1.0)
+    _sent_max = feat_df.groupby("sender_iban")["amount"].transform("max")
+    feat_df["max_single_tx_ratio"] = (_sent_max / _sent_sum).fillna(0.0)
+
+    # geo_dispersion_score — karşı tarafların benzersiz banka kodu sayısı / 10.
+    cp = pd.concat([
+        pd.DataFrame({"iban": feat_df["sender_iban"],
+                      "bank": feat_df["receiver_iban"].astype(str).str[4:8]}),
+        pd.DataFrame({"iban": feat_df["receiver_iban"],
+                      "bank": feat_df["sender_iban"].astype(str).str[4:8]}),
+    ], ignore_index=True)
+    geo_by_acct = cp.groupby("iban")["bank"].nunique()
+    feat_df["geo_dispersion_score"] = np.clip(
+        feat_df["sender_iban"].map(geo_by_acct).fillna(0.0) / 10.0, 0.0, 1.0
     )
 
-    # ── 6. Real-time pencere gerektiren özellikler → batch modda sabit ───
-    feat_df["tx_velocity_1h"]        = 0.0
-    feat_df["tx_velocity_24h"]       = 0.0
-    feat_df["avg_incoming_interval"] = 0.0
-    feat_df["burst_score"]           = 0.0
-    feat_df["max_single_tx_ratio"]   = 0.0
-    feat_df["station_score"]         = 0.0
-    feat_df["amount_vs_baseline_ratio"] = 1.0
-    feat_df["new_counterparty_ratio"]   = 0.0
-    feat_df["geo_dispersion_score"]     = 0.0
-    feat_df["sender_historical_risk"]   = 0.0
-    feat_df["receiver_historical_risk"] = 0.0
-    feat_df["counterparty_alert_count"] = 0.0
+    # station_score — gelen fonun 15 dk içinde çıkan oranı.
+    feat_df["station_score"] = _batch_station_score(feat_df)
+
+    # ── 6. Velocity ve temporal özellikler → batch modda dinamik hesaplanan ──
+    temporal_feats = _batch_velocity_and_temporal(feat_df)
+    feat_df["tx_velocity_1h"]        = temporal_feats["tx_velocity_1h"]
+    feat_df["tx_velocity_24h"]       = temporal_feats["tx_velocity_24h"]
+    feat_df["avg_incoming_interval"] = temporal_feats["avg_incoming_interval"]
+    feat_df["burst_score"]           = temporal_feats["burst_score"]
+    feat_df["amount_vs_baseline_ratio"] = temporal_feats["amount_vs_baseline_ratio"]
+    feat_df["new_counterparty_ratio"]   = temporal_feats["new_counterparty_ratio"]
+    feat_df["sender_historical_risk"]   = temporal_feats["sender_historical_risk"]
+    feat_df["receiver_historical_risk"] = temporal_feats["receiver_historical_risk"]
+    feat_df["counterparty_alert_count"] = temporal_feats["counterparty_alert_count"]
 
     # ── 7. Sütunları GRAPH_FEATURE_NAMES sırasıyla al ────────────────────
     X = feat_df[GRAPH_FEATURE_NAMES].values.astype(np.float32)
@@ -192,16 +328,26 @@ def build_feature_matrix(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     elapsed = round(time.perf_counter() - t0, 1)
     print(f"[Train] Feature extraction tamamlandı — {elapsed}s")
     print(f"[Train] X: {X.shape} | fraud: {y.sum()} ({y.mean():.1%})")
+    if return_index:
+        return X, y, feat_df.index.values
     return X, y
 
 
 # ── SMOTE balancing ───────────────────────────────────────────────────────────
 
+SMOTE_SAMPLING_STRATEGY = 0.20
+
+
 def balance(X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    DİKKAT: Artık eğitim akışında kullanılmıyor — SMOTE, GridSearchCV
+    pipeline'ının içinde fold bazında uygulanıyor. Yalnızca geriye dönük
+    uyumluluk için duruyor; tüm veriye uygulanırsa sızıntı üretir.
+    """
     print("[Train] SMOTE-Tomek uygulanıyor …")
     try:
         from imblearn.combine import SMOTETomek
-        sampler = SMOTETomek(sampling_strategy=0.20, random_state=42)
+        sampler = SMOTETomek(sampling_strategy=SMOTE_SAMPLING_STRATEGY, random_state=42)
         X_r, y_r = sampler.fit_resample(X, y)
         print(f"[Train] Dengeleme sonrası: {np.bincount(y_r)}")
         return X_r, y_r
@@ -222,53 +368,112 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
     print(f"[Train] {len(df):,} satır | fraud oranı: {df['is_suspicious'].mean():.2%}")
 
-    X, y = build_feature_matrix(df)
-    X_bal, y_bal = balance(X, y)
+    X, y, row_index = build_feature_matrix(df, return_index=True)
 
-    X_train, X_val, y_train, y_val = train_test_split(
-        X_bal, y_bal, test_size=0.15, stratify=y_bal, random_state=42
+    # ── Bölme ÖNCE, yeniden örnekleme SONRA ───────────────────────────────
+    # Eskiden SMOTE tüm veriye uygulanıp sonra bölünüyordu; bu, sentetik
+    # örneklerin doğrulama kümesine sızmasına ve iyimser skorlara yol açıyordu.
+    # Şimdi: ham veriden train/val/test ayrılır, SMOTE YALNIZCA train'e uygulanır
+    # (GridSearchCV içinde her fold'un kendi eğitim kısmına).
+    idx_all = np.arange(len(y))
+    idx_trainval, idx_test = train_test_split(
+        idx_all, test_size=0.15, stratify=y, random_state=42
     )
+    idx_train, idx_val = train_test_split(
+        idx_trainval, test_size=0.15 / 0.85, stratify=y[idx_trainval], random_state=42
+    )
+
+    X_train, y_train = X[idx_train], y[idx_train]
+    X_val, y_val = X[idx_val], y[idx_val]
+
+    print(
+        f"[Train] Bölme — train: {len(idx_train):,} | val: {len(idx_val):,} | "
+        f"test: {len(idx_test):,}"
+    )
+    print(
+        f"[Train] Pozitif oranı — train: {y_train.mean():.4f} | "
+        f"val: {y_val.mean():.4f} | test: {y[idx_test].mean():.4f} "
+        "(val/test dengelenmedi)"
+    )
+
+    # evaluate.py aynı test katını kullansın diye indeksleri kaydediyoruz.
+    # Konumsal indeks DEĞİL, işlem id'si saklanır: build_feature_matrix
+    # satırları yeniden sıralıyor ve veri/pandas sürümü değişirse konumlar
+    # kayabilir. id ile eşleme her koşulda aynı satırları getirir.
+    tx_ids = df["id"].values[row_index]
+    with open(out / "split_indices.json", "w") as f:
+        json.dump(
+            {
+                "seed": 42,
+                "id_column": "id",
+                "train": tx_ids[idx_train].tolist(),
+                "val": tx_ids[idx_val].tolist(),
+                "test": tx_ids[idx_test].tolist(),
+                "note": (
+                    "Ham veri üzerinde stratified split, işlem id'si ile "
+                    "saklanır. SMOTE yalnızca train katına, GridSearchCV "
+                    "pipeline'ı içinde uygulanır."
+                ),
+            },
+            f,
+        )
 
     # ── GridSearchCV ──────────────────────────────────────────────────────
     import xgboost as xgb
+    from imblearn.combine import SMOTETomek
+    from imblearn.pipeline import Pipeline as ImbPipeline
 
     param_grid = {
-        "max_depth":         [4, 6],
-        "learning_rate":     [0.05, 0.10],
-        "n_estimators":      [300],
-        "subsample":         [0.8],
-        "colsample_bytree":  [0.8],
-        "min_child_weight":  [3, 5],
-        "scale_pos_weight":  [int((y_bal == 0).sum() / max((y_bal == 1).sum(), 1))],
+        "clf__max_depth":         [4, 6],
+        "clf__learning_rate":     [0.05, 0.10],
+        "clf__n_estimators":      [300],
+        "clf__subsample":         [0.8],
+        "clf__colsample_bytree":  [0.8],
+        "clf__min_child_weight":  [3, 5],
+        # SMOTE sonrası negatif/pozitif oranı = 1 / sampling_strategy = 5.
+        "clf__scale_pos_weight":  [int(1 / SMOTE_SAMPLING_STRATEGY)],
     }
 
     base_model = xgb.XGBClassifier(
         eval_metric="aucpr", random_state=42, n_jobs=-1, tree_method="hist",
     )
 
+    # imblearn.pipeline: yeniden örnekleme YALNIZCA fit sırasında ve yalnız
+    # o fold'un eğitim kısmında çalışır. sklearn.pipeline bunu doğru yapmaz.
+    pipeline = ImbPipeline([
+        ("smote", SMOTETomek(
+            sampling_strategy=SMOTE_SAMPLING_STRATEGY, random_state=42
+        )),
+        ("clf", base_model),
+    ])
+
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    print("[Train] GridSearchCV (5-fold) başlatılıyor …")
+    print("[Train] GridSearchCV (5-fold, fold-içi SMOTE) başlatılıyor …")
     t_gs = time.perf_counter()
     gs = GridSearchCV(
-        base_model, param_grid, cv=cv,
-        scoring="average_precision", n_jobs=-1, verbose=1,
+        pipeline, param_grid, cv=cv,
+        scoring="average_precision", n_jobs=1, verbose=1,
         refit=True,
     )
-    gs.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+    gs.fit(X_train, y_train)
     elapsed_gs = round(time.perf_counter() - t_gs, 1)
 
     print(f"\n[Train] En iyi parametreler ({elapsed_gs}s): {gs.best_params_}")
     print(f"[Train] En iyi CV avg-precision: {gs.best_score_:.4f}")
 
     # ── Değerlendirme ─────────────────────────────────────────────────────
-    best_model = gs.best_estimator_
-    y_prob = best_model.predict_proba(X_val)[:, 1]
+    # Pipeline'ın kendisi tahmin edebilir ama artifact olarak saf XGBoost
+    # modelini kaydediyoruz (ml_engine onu yüklüyor).
+    best_pipeline = gs.best_estimator_
+    best_model = best_pipeline.named_steps["clf"]
+    y_prob = best_pipeline.predict_proba(X_val)[:, 1]
     y_pred = (y_prob >= 0.5).astype(int)
 
     roc_auc  = roc_auc_score(y_val, y_prob)
     avg_prec = average_precision_score(y_val, y_prob)
 
-    print(f"\n[Train] Validation ROC-AUC  : {roc_auc:.4f}")
+    print("\n[Train] Doğrulama kümesi DENGELENMEMİŞ — gerçek sınıf dağılımı.")
+    print(f"[Train] Validation ROC-AUC  : {roc_auc:.4f}")
     print(f"[Train] Validation Avg-Prec : {avg_prec:.4f}")
     print(classification_report(y_val, y_pred, target_names=["normal", "suspicious"]))
 
@@ -293,13 +498,18 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
 
     metrics = {
         "mode": "full",
-        "roc_auc":          round(roc_auc, 4),
+        # Dengesiz veride ana metrik average precision'dır; ROC-AUC ikincil.
         "avg_precision":    round(avg_prec, 4),
+        "roc_auc":          round(roc_auc, 4),
         "cv_avg_precision": round(float(gs.best_score_), 4),
-        "best_params":      gs.best_params_,
+        "best_params":      {k.replace("clf__", ""): v for k, v in gs.best_params_.items()},
         "n_train":          len(X_train),
         "n_val":            len(X_val),
+        "n_test":           len(idx_test),
         "positive_rate_train": float(y_train.mean()),
+        "positive_rate_val":   float(y_val.mean()),
+        "split_before_resampling": True,
+        "smote_applied_to": "train_only",
         "elapsed_sec":      round(time.perf_counter() - t_total, 1),
     }
     with open(out / "metrics.json", "w") as f:

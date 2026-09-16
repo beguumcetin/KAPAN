@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-from typing import Annotated
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.account import Account
 from app.models.alert import Alert, AlertSeverity
@@ -35,6 +38,73 @@ class TimeSeriesPoint(BaseModel):
     flagged_count: int
     total_volume: float
     avg_risk: float
+
+
+class RocCurve(BaseModel):
+    fpr: list[float]
+    tpr: list[float]
+
+
+class PrCurve(BaseModel):
+    precision: list[float]
+    recall: list[float]
+
+
+class ThresholdMetric(BaseModel):
+    threshold: float
+    precision: float
+    recall: float
+    f1: float
+    # FP/(FP+TN) — yalnızca bu kaydın eşiğiyle birlikte anlamlı.
+    false_positive_rate: float
+    true_positive_count: int
+    false_positive_count: int
+    false_negative_count: int
+    true_negative_count: int | None = None
+    alerts_per_10k_transactions: float
+
+
+class EvaluationSet(BaseModel):
+    n_samples: int
+    positive_rate: float
+    smote_applied: bool | None = None
+    split_before_resampling: bool | None = None
+    evaluated_at: datetime
+    note: str | None = None
+
+
+class PreviousEvaluation(BaseModel):
+    """Sızıntılı önceki ölçüm — sunumda önce/sonra göstermek için saklanır."""
+    avg_precision: float | None = None
+    roc_auc: float | None = None
+    evaluated_at: datetime | None = None
+    note: str
+
+
+class ModelMetricsResponse(BaseModel):
+    """
+    Eğitim/değerlendirme çıktısı — model/artifacts/metrics.json'dan okunur.
+    Eğriler ve eşik tablosu `python -m model.evaluate` çalıştırıldığında dolar;
+    dosyada yoksa None döner — uydurma nokta üretilmez.
+    """
+    mode: str | None
+    roc_auc: float
+    avg_precision: float
+    cv_avg_precision: float | None
+    n_train: int
+    n_val: int
+    positive_rate_train: float | None
+    best_params: dict[str, Any]
+    elapsed_sec: float | None
+    trained_at: datetime
+    source_file: str
+    roc_curve: RocCurve | None
+    pr_curve: PrCurve | None
+    threshold_metrics: list[ThresholdMetric] | None
+    evaluation_set: EvaluationSet | None
+    primary_metric: str | None = None
+    roc_auc_note: str | None = None
+    previous_evaluation: PreviousEvaluation | None = None
 
 
 class ShadowComparison(BaseModel):
@@ -151,6 +221,62 @@ async def get_timeseries(
         )
         for k, v in sorted(buckets.items())
     ]
+
+
+@router.get(
+    "/model-metrics",
+    response_model=ModelMetricsResponse,
+    summary="Offline model değerlendirme metrikleri (etiketli set)",
+)
+async def get_model_metrics() -> ModelMetricsResponse:
+    """
+    Eğitim sırasında üretilen metrics.json dosyasını servis eder.
+    Dosya yoksa 503 döner — sahte metrik üretmez.
+
+    **Örnek curl:**
+    ```bash
+    curl http://localhost:8000/api/v1/analytics/model-metrics
+    ```
+    """
+    path = Path(settings.MODEL_METRICS_PATH)
+    if not path.exists():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Model metrik dosyası bulunamadı: {path}. "
+                "Önce model/train.py çalıştırılmalı."
+            ),
+        )
+
+    try:
+        with open(path) as f:
+            raw = json.load(f)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail=f"Metrik dosyası okunamadı: {exc}"
+        ) from exc
+
+    return ModelMetricsResponse(
+        mode=raw.get("mode"),
+        roc_auc=float(raw["roc_auc"]),
+        avg_precision=float(raw["avg_precision"]),
+        cv_avg_precision=raw.get("cv_avg_precision"),
+        n_train=int(raw["n_train"]),
+        n_val=int(raw["n_val"]),
+        positive_rate_train=raw.get("positive_rate_train"),
+        best_params=raw.get("best_params", {}),
+        elapsed_sec=raw.get("elapsed_sec"),
+        # Dosya yazılma zamanı — metrics.json eğitim tarihi alanı taşımıyor.
+        trained_at=datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc),
+        source_file=str(path),
+        roc_curve=raw.get("roc_curve"),
+        pr_curve=raw.get("pr_curve"),
+        threshold_metrics=raw.get("threshold_metrics"),
+        evaluation_set=raw.get("evaluation_set"),
+        primary_metric=raw.get("primary_metric"),
+        roc_auc_note=raw.get("roc_auc_note"),
+        previous_evaluation=raw.get("previous_evaluation"),
+    )
 
 
 @router.get(

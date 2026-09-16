@@ -70,26 +70,37 @@ class SlidingWindowManager:
                 ts_str = datetime.utcnow().isoformat()
 
         entry = {**tx, "timestamp": ts_str}
-        iban = str(tx.get("sender_iban", ""))
+
+        # Kayıt HEM gönderen HEM alıcı anahtarına yazılır. Yalnızca gönderen
+        # bazında indekslenirse get_window() gelen bacağı hiç göremez ve
+        # station_score gibi giriş/çıkış eşleştiren özellikler her zaman 0 kalır.
+        ibans = {
+            str(tx.get("sender_iban", "")),
+            str(tx.get("receiver_iban", "")),
+        }
+        ibans.discard("")
 
         if self._use_local:
-            self._local[iban].append(entry)
-            self._evict_local(iban)
+            for iban in ibans:
+                self._local[iban].append(entry)
+                self._evict_local(iban)
             return
 
-        key = f"{KEY_PREFIX}{iban}"
-        try:
-            # member = JSON blob, score = epoch seconds
-            await self._redis.zadd(key, {json.dumps(entry): score})
-            # Expire whole key after window + 1h buffer
-            await self._redis.expire(key, WINDOW_TTL + 3600)
-            # Remove old entries outside window
-            cutoff = time.time() - WINDOW_TTL
-            await self._redis.zremrangebyscore(key, "-inf", cutoff)
-        except Exception as exc:
-            logger.error("Redis write failed: %s — buffering locally.", exc)
-            self._local[iban].append(entry)
-            self._evict_local(iban)
+        payload = json.dumps(entry)
+        cutoff = time.time() - WINDOW_TTL
+        for iban in ibans:
+            key = f"{KEY_PREFIX}{iban}"
+            try:
+                # member = JSON blob, score = epoch seconds
+                await self._redis.zadd(key, {payload: score})
+                # Expire whole key after window + 1h buffer
+                await self._redis.expire(key, WINDOW_TTL + 3600)
+                # Remove old entries outside window
+                await self._redis.zremrangebyscore(key, "-inf", cutoff)
+            except Exception as exc:
+                logger.error("Redis write failed: %s — buffering locally.", exc)
+                self._local[iban].append(entry)
+                self._evict_local(iban)
 
     # ── Read ──────────────────────────────────────────────────────────────────
 
@@ -128,17 +139,20 @@ class SlidingWindowManager:
     async def get_all_recent(
         self, hours: int = settings.SLIDING_WINDOW_HOURS
     ) -> list[dict[str, Any]]:
-        """All transactions across all accounts in the window — for graph rebuild."""
+        """
+        All transactions across all accounts in the window — for graph rebuild.
+        Kayıtlar iki anahtara birden yazıldığı için burada tekilleştirilir.
+        """
         cutoff_score = time.time() - hours * 3600
 
         if self._use_local:
             cutoff_dt = datetime.utcnow() - timedelta(hours=hours)
-            return [
+            return _dedupe([
                 {**e, "timestamp": self._parse_dt(e["timestamp"])}
                 for entries in self._local.values()
                 for e in entries
                 if self._parse_dt(e["timestamp"]) >= cutoff_dt
-            ]
+            ])
 
         try:
             keys = await self._redis.keys(f"{KEY_PREFIX}*")
@@ -152,7 +166,7 @@ class SlidingWindowManager:
                         results.append(entry)
                     except Exception:
                         continue
-            return results
+            return _dedupe(results)
         except Exception as exc:
             logger.error("Redis scan failed: %s", exc)
             return []
@@ -174,6 +188,22 @@ class SlidingWindowManager:
             return datetime.fromisoformat(str(ts))
         except Exception:
             return datetime.utcnow()
+
+
+def _dedupe(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aynı işlem iki anahtara yazıldığı için graf kurulumunda tekilleştir."""
+    seen: set[tuple] = set()
+    unique: list[dict[str, Any]] = []
+    for e in entries:
+        key = (
+            e.get("sender_iban"), e.get("receiver_iban"),
+            e.get("amount"), str(e.get("timestamp")),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(e)
+    return unique
 
 
 # Module singleton

@@ -2,6 +2,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ReferenceLine, ResponsiveContainer, Cell,
 } from "recharts";
+import { CHART } from "@/lib/riskPalette";
 
 interface ShapWaterfallProps {
   shapValues: Record<string, number>;
@@ -47,31 +48,33 @@ export default function ShapWaterfall({ shapValues, topN = 10 }: ShapWaterfallPr
         layout="vertical"
         margin={{ top: 0, right: 40, left: 0, bottom: 0 }}
       >
-        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} horizontal={false} />
         <XAxis
           type="number"
-          tick={{ fill: "#94a3b8", fontSize: 11 }}
-          axisLine={{ stroke: "#334155" }}
+          tick={{ fill: CHART.axis, fontSize: 11 }}
+          axisLine={{ stroke: CHART.axisLine }}
           tickLine={false}
         />
         <YAxis
           type="category"
           dataKey="name"
           width={130}
-          tick={{ fill: "#cbd5e1", fontSize: 11 }}
+          tick={{ fill: CHART.neutralStrong, fontSize: 11 }}
           axisLine={false}
           tickLine={false}
         />
         <Tooltip
-          cursor={{ fill: "rgba(148,163,184,0.05)" }}
-          contentStyle={{ background: "#0f172a", border: "1px solid #334155", borderRadius: 8, fontSize: 12 }}
-          labelStyle={{ color: "#e2e8f0" }}
+          cursor={{ fill: "rgba(148,163,184,0.06)" }}
+          contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.tooltipBorder}`, borderRadius: 8, fontSize: 12 }}
+          labelStyle={{ color: CHART.fg }}
           formatter={(v: number) => [v.toFixed(4), "SHAP"]}
         />
-        <ReferenceLine x={0} stroke="#334155" />
+        <ReferenceLine x={0} stroke={CHART.axisLine} />
+        {/* Yön renkle değil konumla (0 çizgisinin iki yanı) okunur; riski
+            artıran katkı vurgu rengi, azaltan nötr gri. */}
         <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={16}>
           {sorted.map((entry, i) => (
-            <Cell key={i} fill={entry.value >= 0 ? "#0EA5E9" : "#F97316"} fillOpacity={0.85} />
+            <Cell key={i} fill={entry.value >= 0 ? CHART.accent : CHART.neutral} fillOpacity={0.85} />
           ))}
         </Bar>
       </BarChart>

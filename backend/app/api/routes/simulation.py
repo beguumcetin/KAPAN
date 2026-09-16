@@ -12,6 +12,8 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Annotated
 
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +22,8 @@ from app.core.database import get_db
 from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
 from app.services.aml_engine import aml_engine
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/simulation", tags=["simulation"])
 
@@ -144,6 +148,7 @@ async def run_simulation(
     # Run AML pipeline on each transaction
     total_risk = 0.0
     alerts_created = 0
+    failed = 0
     flagged_ibans: set[str] = set()
 
     for tx in txs_to_analyze:
@@ -153,9 +158,17 @@ async def run_simulation(
             alerts_created += len(result.alert_ids)
             if result.risk_score >= 0.75:
                 flagged_ibans.add(tx.sender_iban)
-        except Exception:
-            pass
+        except Exception as exc:
+            # Tek bir işlemin analizi simülasyonun tamamını durdurmasın, ama
+            # sessizce yutulmasın — kaç işlemin atlandığı görünür olmalı.
+            failed += 1
+            logger.warning("Simülasyon: işlem analizi başarısız (%s): %s", tx.id, exc)
 
+    if failed:
+        logger.warning(
+            "Simülasyon tamamlandı — %d/%d işlem analiz edilemedi.",
+            failed, len(txs_to_analyze),
+        )
     duration = round(time.perf_counter() - t_start, 2)
     n = len(txs_to_analyze) or 1
 

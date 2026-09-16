@@ -4,6 +4,7 @@ import Dashboard from "@/pages/Dashboard";
 import Live from "@/pages/Live";
 import Graph from "@/pages/Graph";
 import AlertsPage from "@/pages/AlertsPage";
+import CaseDetail from "@/pages/CaseDetail";
 import AccountProfile from "@/pages/AccountProfile";
 import Analytics from "@/pages/Analytics";
 import ApiDocs from "@/pages/ApiDocs";
@@ -20,6 +21,7 @@ export default function App() {
           <Route path="graph" element={<Graph />} />
           <Route path="graph/:iban" element={<Graph />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path="cases/:caseId" element={<CaseDetail />} />
           <Route path="accounts/:iban" element={<AccountProfile />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="api-docs" element={<ApiDocs />} />

@@ -6,35 +6,94 @@ import {
   Tooltip, ResponsiveContainer,
 } from "recharts";
 import { api } from "@/lib/api";
-import { mockAccountProfile, mockNetworkGraph } from "@/lib/mockData";
+import { fetchWithFallback } from "@/lib/fetchWithFallback";
+import {
+  toAccountProfileView,
+  toAlertViews,
+  toNetworkGraphView,
+  toTransactionViews,
+} from "@/lib/adapters";
+import { emptyAccountProfileView, emptyNetworkGraphView } from "@/lib/emptyViews";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { mockAccountProfile } from "@/lib/mockData";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import ShapWaterfall from "@/components/ShapWaterfall";
-import NetworkGraph, { type GraphNode, type GraphLink } from "@/components/NetworkGraph";
-import { maskIban, formatTRY, riskColor, riskLabel, relativeTime } from "@/lib/utils";
+import NetworkGraph from "@/components/NetworkGraph";
+import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
+import { CHART, RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
 import { mockAlerts, mockTransactions } from "@/lib/mockData";
 
 export default function AccountProfile() {
   const { iban } = useParams<{ iban: string }>();
   const navigate = useNavigate();
 
-  const { data: profile, isLoading } = useQuery({
+  const { data: profile } = useQuery({
     queryKey: ["account-profile", iban],
-    queryFn: () => api.getAccountProfile(iban!).catch(() => mockAccountProfile),
-    initialData: mockAccountProfile,
+    queryFn: () =>
+      fetchWithFallback(
+        "accounts/profile",
+        async () => toAccountProfileView(await api.getAccountProfile(iban!)),
+        { fallback: mockAccountProfile, emptyValue: emptyAccountProfileView(iban ?? "") },
+      ),
     enabled: !!iban,
   });
 
-  const p = profile as typeof mockAccountProfile;
-  const color = riskColor(p.risk_score);
-  const label = riskLabel(p.risk_score);
+  // Bu iki blok eskiden API'den bağımsız olarak mockTransactions/mockAlerts
+  // render ediyordu; artık hesaba göre filtrelenmiş canlı veriden besleniyor.
+  const { data: txResult } = useQuery({
+    queryKey: ["account-transactions", iban],
+    queryFn: () =>
+      fetchWithFallback(
+        "transactions",
+        async () =>
+          toTransactionViews(await api.listTransactions({ sender_iban: iban!, size: "6" })),
+        { fallback: mockTransactions.slice(0, 6), emptyValue: [] },
+      ),
+    enabled: !!iban,
+  });
 
-  // Find matching alerts
-  const alerts = mockAlerts.filter((a) => a.account_iban === iban).slice(0, 4);
+  const { data: alertResult } = useQuery({
+    queryKey: ["account-alerts", iban],
+    queryFn: () =>
+      fetchWithFallback(
+        "alerts",
+        async () => toAlertViews(await api.listAlerts({ account_iban: iban!, size: "4" })),
+        {
+          fallback: mockAlerts.filter((a) => a.account_iban === iban).slice(0, 4),
+          emptyValue: [],
+        },
+      ),
+    enabled: !!iban,
+  });
+
+  // Mini graf: ADIM 1'de düzeltilen to_d3 sözleşmesini doğrudan kullanır.
+  const {
+    data: graphResult,
+    isLoading: graphLoading,
+    refetch: refetchGraph,
+  } = useQuery({
+    queryKey: ["account-graph-mini", iban],
+    queryFn: () =>
+      fetchWithFallback(
+        "accounts/graph",
+        async () => toNetworkGraphView(await api.getAccountGraph(iban!, 1)),
+        { fallback: emptyNetworkGraphView, emptyValue: emptyNetworkGraphView },
+      ),
+    enabled: !!iban,
+  });
+
+  const p = profile?.data ?? emptyAccountProfileView(iban ?? "");
+  const transactions = txResult?.data ?? [];
+  const alerts = alertResult?.data ?? [];
   const shapAlert = alerts[0];
+
+  const color = riskColor(p.risk_score);
+  const label = RISK_LABEL_TR[riskLevel(p.risk_score)];
 
   const riskHistory = p.risk_history.map((r) => ({
     date: r.date,
@@ -113,20 +172,26 @@ export default function AccountProfile() {
           </Card>
 
           {/* Alerts */}
-          {alerts.length > 0 && (
-            <Card>
-              <CardHeader><CardTitle>Son Alertler</CardTitle></CardHeader>
-              <CardContent className="space-y-2">
-                {alerts.map((a) => (
+          <Card>
+            <CardHeader><CardTitle>Son Alertler</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {alerts.length === 0 ? (
+                <EmptyState
+                  title="Alert yok"
+                  hint="Bu hesap için henüz uyarı üretilmedi."
+                  className="border-0 bg-transparent p-4"
+                />
+              ) : (
+                alerts.map((a) => (
                   <div key={a.id} className="flex items-center justify-between text-xs">
                     <KpnBadge code={a.kpn_code} />
                     <SeverityBadge severity={a.severity} />
                     <span className="text-slate-600">{relativeTime(a.created_at)}</span>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
-          )}
+                ))
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         {/* Right: Charts */}
@@ -137,12 +202,12 @@ export default function AccountProfile() {
             <CardContent>
               <ResponsiveContainer width="100%" height={160}>
                 <LineChart data={riskHistory} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="date" tick={{ fill: "#64748b", fontSize: 9 }} tickLine={false} interval={4} />
-                  <YAxis domain={[0, 100]} tick={{ fill: "#64748b", fontSize: 9 }} tickLine={false} axisLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis dataKey="date" tick={{ fill: CHART.axis, fontSize: 9 }} tickLine={false} interval={4} />
+                  <YAxis domain={[0, 100]} tick={{ fill: CHART.axis, fontSize: 9 }} tickLine={false} axisLine={false} />
                   <Tooltip
-                    contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }}
-                    labelStyle={{ color: "#94a3b8" }}
+                    contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }}
+                    labelStyle={{ color: CHART.tooltipLabel }}
                     formatter={(v: number) => [`${v}%`, "Risk"]}
                   />
                   <Line
@@ -159,6 +224,13 @@ export default function AccountProfile() {
           <Card>
             <CardHeader><CardTitle>Son İşlemler</CardTitle></CardHeader>
             <CardContent>
+              {transactions.length === 0 ? (
+                <EmptyState
+                  title="İşlem yok"
+                  hint="Bu hesaptan gönderilen kayıt bulunamadı. Demo senaryosunu başlatabilirsiniz."
+                  className="border-0 bg-transparent p-4"
+                />
+              ) : (
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-500">
@@ -168,7 +240,7 @@ export default function AccountProfile() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/50">
-                  {mockTransactions.slice(0, 6).map((tx) => (
+                  {transactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
                       <td className="py-2 text-slate-500">{relativeTime(tx.created_at)}</td>
                       <td className="py-2 font-mono text-slate-300">{maskIban(tx.receiver_iban)}</td>
@@ -178,13 +250,14 @@ export default function AccountProfile() {
                       </td>
                       <td className="py-2 pl-3">
                         <div className="flex gap-1">
-                          {(tx.kpn_codes ?? []).slice(0, 1).map((k: string) => <KpnBadge key={k} code={k} />)}
+                          {tx.kpn_codes.slice(0, 1).map((k) => <KpnBadge key={k} code={k} />)}
                         </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              )}
             </CardContent>
           </Card>
 
@@ -201,11 +274,34 @@ export default function AccountProfile() {
             <Card>
               <CardHeader><CardTitle>Yakın Çevre Ağı</CardTitle></CardHeader>
               <div style={{ height: 200 }}>
-                <NetworkGraph
-                  nodes={mockNetworkGraph.nodes as GraphNode[]}
-                  links={mockNetworkGraph.links as unknown as GraphLink[]}
-                  selectedId={iban}
-                />
+                {graphLoading ? (
+                  <div className="p-4">
+                    <Skeleton className="h-[168px] rounded-xl" />
+                  </div>
+                ) : graphResult?.source === "mock" ? (
+                  <div className="p-3">
+                    <ErrorState
+                      title="Ağ yüklenemedi"
+                      detail={graphResult.error}
+                      onRetry={() => void refetchGraph()}
+                      className="p-4"
+                    />
+                  </div>
+                ) : graphResult?.isEmpty ? (
+                  <div className="p-3">
+                    <EmptyState
+                      title="Bağlantı yok"
+                      hint="Bu hesabın son işlemlerinde karşı taraf kaydı bulunamadı."
+                      className="border-0 bg-transparent p-4"
+                    />
+                  </div>
+                ) : (
+                  <NetworkGraph
+                    nodes={graphResult?.data.nodes ?? []}
+                    links={graphResult?.data.links ?? []}
+                    selectedId={iban}
+                  />
+                )}
               </div>
             </Card>
           </div>

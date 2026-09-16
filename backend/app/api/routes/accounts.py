@@ -14,6 +14,7 @@ from app.models.account import Account
 from app.models.alert import Alert, Case
 from app.models.transaction import Transaction
 from app.schemas.alert import CaseCreate, CaseNoteAdd, CaseRead
+from app.services.account_graph import build_account_graph
 from app.services.graph_engine import graph_engine
 from app.services.sliding_window import sliding_window
 
@@ -176,27 +177,10 @@ async def get_account_graph(
     curl "http://localhost:8000/api/v1/accounts/TR330006200119000006672315/graph?radius=2&hours=48"
     ```
     """
-    # Load recent transactions for this account
-    res = await db.execute(
-        select(Transaction.sender_iban, Transaction.receiver_iban, Transaction.amount)
-        .where(
-            (Transaction.sender_iban == iban) | (Transaction.receiver_iban == iban)
-        )
-        .order_by(desc(Transaction.timestamp))
-        .limit(1000)
-    )
-    rows = res.fetchall()
-    if not rows:
+    # Graf kurulumu ve düğüm zenginleştirmesi services/account_graph.py'de.
+    d3 = await build_account_graph(iban, radius, db)
+    if not d3["nodes"]:
         return NetworkResponse(account_iban=iban, radius=radius, nodes=[], links=[])
-
-    # Build a local graph for just this account's neighborhood
-    from app.services.graph_engine import GraphEngine
-    local_g = GraphEngine()
-    for row in rows:
-        local_g.add_transaction(row.sender_iban, row.receiver_iban, row.amount)
-
-    subgraph = local_g.get_subgraph(iban, radius=radius)
-    d3 = local_g.to_d3(subgraph)
 
     return NetworkResponse(
         account_iban=iban,

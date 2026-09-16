@@ -1,29 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Legend, ReferenceLine,
-  RadarChart, PolarGrid, PolarAngleAxis, Radar,
 } from "recharts";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { mockShadowComparison, mockTimeseries } from "@/lib/mockData";
+import { ErrorState } from "@/components/ui/error-state";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-
-// Synthetic ROC curve
-const ROC_DATA = Array.from({ length: 21 }, (_, i) => {
-  const fpr = i / 20;
-  return { fpr: +fpr.toFixed(2), kapan: +(1 - Math.exp(-4.5 * fpr)).toFixed(3), legacy: +(1 - Math.exp(-1.5 * fpr)).toFixed(3) };
-});
-
-// PR curve
-const PR_DATA = Array.from({ length: 21 }, (_, i) => {
-  const recall = i / 20;
-  return {
-    recall: +recall.toFixed(2),
-    kapan: +(0.99 - 0.04 * recall - 0.02 * recall * recall).toFixed(3),
-    legacy: +(0.72 - 0.2 * recall - 0.15 * recall * recall).toFixed(3),
-  };
-});
+import { CHART } from "@/lib/riskPalette";
+import { mockTimeseries } from "@/lib/mockData";
+import { formatNum } from "@/lib/utils";
 
 // Weekly false positives
 const FP_TREND = [
@@ -35,34 +23,48 @@ const FP_TREND = [
   { week: "H6", kapan: 3, legacy: 24 },
 ];
 
-const METRICS_TABLE = [
-  { metric: "ROC-AUC",           kapan: "0.9966", legacy: "0.7832", better: true  },
-  { metric: "Avg Precision",     kapan: "0.9913", legacy: "0.6120", better: true  },
-  { metric: "F1 Skoru",          kapan: "0.946",  legacy: "0.694",  better: true  },
-  { metric: "Precision",         kapan: "0.936",  legacy: "0.652",  better: true  },
-  { metric: "Recall",            kapan: "0.957",  legacy: "0.741",  better: true  },
-  { metric: "False Positive Oran", kapan: "0.064",legacy: "0.348",  better: true  },
-  { metric: "Eğitim Süresi",     kapan: "51s",    legacy: "—",      better: true  },
-  { metric: "Günlük İşlem Kap.", kapan: "10M+",   legacy: "~100k",  better: true  },
-];
-
-const RADAR_DATA = [
-  { subject: "Precision",  kapan: 93.6, legacy: 65.2 },
-  { subject: "Recall",     kapan: 95.7, legacy: 74.1 },
-  { subject: "F1",         kapan: 94.6, legacy: 69.4 },
-  { subject: "AUC",        kapan: 99.7, legacy: 78.3 },
-  { subject: "Hız",        kapan: 95,   legacy: 40   },
-  { subject: "Açık.",      kapan: 90,   legacy: 20   },
-];
 
 export default function Analytics() {
-  const { data: shadow } = useQuery({
-    queryKey: ["shadow"],
-    queryFn: () => api.getShadowComparison().catch(() => mockShadowComparison),
-    initialData: mockShadowComparison,
+  // İki ayrı kaynak, iki ayrı kart:
+  //   metrics  → offline, etiketli değerlendirme seti (model/artifacts/metrics.json)
+  //   shadow   → çalışma anında ML ile kural motorunun mutabakatı
+  const {
+    data: metrics,
+    isLoading: metricsLoading,
+    error: metricsError,
+    refetch: refetchMetrics,
+  } = useQuery({
+    queryKey: ["model-metrics"],
+    queryFn: () => api.getModelMetrics(),
+    retry: false,
   });
 
-  const s = shadow as typeof mockShadowComparison;
+  const evalSet = metrics?.evaluation_set;
+  const sourceLine = evalSet
+    ? `Etiketli test kümesi — ${formatNum(evalSet.n_samples)} örnek · ` +
+      `pozitif oranı %${(evalSet.positive_rate * 100).toFixed(2)} · ` +
+      `${evalSet.smote_applied === false ? "SMOTE uygulanmadı" : "SMOTE uygulandı"} · ` +
+      `${new Date(evalSet.evaluated_at).toLocaleDateString("tr-TR")}`
+    : "Kaynak: model/artifacts/metrics.json";
+
+  const rocData = metrics?.roc_curve
+    ? metrics.roc_curve.fpr.map((fpr, i) => ({ fpr, tpr: metrics.roc_curve!.tpr[i] }))
+    : null;
+  const prData = metrics?.pr_curve
+    ? metrics.pr_curve.recall.map((recall, i) => ({
+        recall,
+        precision: metrics.pr_curve!.precision[i],
+      }))
+    : null;
+
+  const curveMissing =
+    "Eğri noktaları metrics.json'da yok. `python -m model.evaluate` çalıştırın.";
+
+  const { data: shadow, isLoading: shadowLoading } = useQuery({
+    queryKey: ["shadow"],
+    queryFn: () => api.getShadowComparison(),
+    retry: false,
+  });
 
   return (
     <div className="p-6 space-y-6 animate-fade-in">
@@ -75,132 +77,300 @@ export default function Analytics() {
       {/* Top: ROC + PR */}
       <div className="grid grid-cols-2 gap-6">
         <Card>
-          <CardHeader><CardTitle>ROC Eğrisi</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>ROC Eğrisi</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">{sourceLine}</p>
+          </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={230}>
-              <LineChart data={ROC_DATA} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="fpr" tick={{ fill: "#64748b", fontSize: 10 }} label={{ value: "FPR", fill: "#64748b", fontSize: 10, position: "insideBottom", offset: -2 }} />
-                <YAxis tick={{ fill: "#64748b", fontSize: 10 }} label={{ value: "TPR", fill: "#64748b", fontSize: 10, angle: -90, position: "insideLeft", offset: 10 }} />
-                <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }} />
-                <Legend iconType="line" wrapperStyle={{ fontSize: 11 }} />
-                <ReferenceLine x={0} y={0} stroke="#334155" strokeDasharray="4 4" />
-                <Line type="monotone" dataKey="kapan"  stroke="#0EA5E9" strokeWidth={2} dot={false} name="KAPAN (0.9966)"  />
-                <Line type="monotone" dataKey="legacy" stroke="#64748b" strokeWidth={1.5} dot={false} name="Legacy (0.783)" strokeDasharray="5 3" />
-              </LineChart>
-            </ResponsiveContainer>
+            {metricsLoading ? (
+              <Skeleton className="h-[230px] rounded-xl" />
+            ) : metricsError || !rocData ? (
+              <ErrorState
+                title="ROC eğrisi yüklenemedi"
+                detail={metricsError?.message ?? curveMissing}
+                onRetry={() => void refetchMetrics()}
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height={230}>
+                <LineChart data={rocData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis type="number" dataKey="fpr" domain={[0, 1]} tick={{ fill: CHART.axis, fontSize: 10 }} label={{ value: "FPR", fill: CHART.axis, fontSize: 10, position: "insideBottom", offset: -2 }} />
+                  <YAxis type="number" domain={[0, 1]} tick={{ fill: CHART.axis, fontSize: 10 }} label={{ value: "TPR", fill: CHART.axis, fontSize: 10, angle: -90, position: "insideLeft", offset: 10 }} />
+                  <Tooltip contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }} />
+                  <Legend iconType="line" wrapperStyle={{ fontSize: 11 }} />
+                  <ReferenceLine x={0} y={0} stroke={CHART.axisLine} strokeDasharray="4 4" />
+                  <Line type="monotone" dataKey="tpr" stroke={CHART.accent} strokeWidth={2} dot={false} name={`KAPAN (AUC ${metrics?.roc_auc.toFixed(4)})`} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Precision-Recall Eğrisi</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>Precision-Recall Eğrisi</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">{sourceLine}</p>
+          </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={230}>
-              <LineChart data={PR_DATA} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="recall" tick={{ fill: "#64748b", fontSize: 10 }} label={{ value: "Recall", fill: "#64748b", fontSize: 10, position: "insideBottom", offset: -2 }} />
-                <YAxis tick={{ fill: "#64748b", fontSize: 10 }} label={{ value: "Precision", fill: "#64748b", fontSize: 10, angle: -90, position: "insideLeft", offset: 10 }} />
-                <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }} />
-                <Legend iconType="line" wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="kapan"  stroke="#10B981" strokeWidth={2} dot={false} name="KAPAN (0.9913)"  />
-                <Line type="monotone" dataKey="legacy" stroke="#64748b" strokeWidth={1.5} dot={false} name="Legacy (0.612)" strokeDasharray="5 3" />
-              </LineChart>
-            </ResponsiveContainer>
+            {metricsLoading ? (
+              <Skeleton className="h-[230px] rounded-xl" />
+            ) : metricsError || !prData ? (
+              <ErrorState
+                title="PR eğrisi yüklenemedi"
+                detail={metricsError?.message ?? curveMissing}
+                onRetry={() => void refetchMetrics()}
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height={230}>
+                <LineChart data={prData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis type="number" dataKey="recall" domain={[0, 1]} tick={{ fill: CHART.axis, fontSize: 10 }} label={{ value: "Recall", fill: CHART.axis, fontSize: 10, position: "insideBottom", offset: -2 }} />
+                  <YAxis type="number" domain={[0, 1]} tick={{ fill: CHART.axis, fontSize: 10 }} label={{ value: "Precision", fill: CHART.axis, fontSize: 10, angle: -90, position: "insideLeft", offset: 10 }} />
+                  <Tooltip contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }} />
+                  <Legend iconType="line" wrapperStyle={{ fontSize: 11 }} />
+                  <Line type="monotone" dataKey="precision" stroke={CHART.accent} strokeWidth={2} dot={false} name={`KAPAN (AP ${metrics?.avg_precision.toFixed(4)})`} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Shadow comparison + FP trend */}
+      {/* Offline değerlendirme + canlı mutabakat — iki AYRI kaynak */}
       <div className="grid grid-cols-3 gap-6">
-        {/* Shadow mode */}
         <Card className="col-span-2">
-          <CardHeader><CardTitle>Shadow Mode — KAPAN vs. Legacy Sistem</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>Model Değerlendirme — Etiketli Set</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {metrics
+                ? `Etiketli değerlendirme seti — ${formatNum(metrics.n_val)} örnek · eğitim ${formatNum(metrics.n_train)} örnek · ${new Date(metrics.trained_at).toLocaleDateString("tr-TR")}`
+                : "Kaynak: model/artifacts/metrics.json"}
+            </p>
+          </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-4 gap-3 text-center">
-              {[
-                { label: "Toplam İşlem",   kapan: s.total_transactions, legacy: s.total_transactions, unit: "" },
-                { label: "Alert Sayısı",   kapan: s.kapan_alerts,       legacy: s.legacy_alerts,      unit: ""  },
-                { label: "False Positive", kapan: s.kapan_false_positives, legacy: s.legacy_false_positives, unit: "", danger: true },
-                { label: "Kaçan Alert",    kapan: s.kapan_missed,       legacy: s.legacy_missed,      unit: "", danger: true },
-              ].map(({ label, kapan, legacy, danger }) => (
-                <div key={label} className="rounded-xl bg-slate-800 p-3 space-y-2">
-                  <p className="text-xs text-slate-500">{label}</p>
-                  <div className="flex justify-around">
-                    <div>
-                      <p className="text-[10px] text-brand">KAPAN</p>
-                      <p className={`text-lg font-bold ${danger && kapan < legacy ? "text-safe" : "text-slate-200"}`}>{kapan}</p>
+            {metricsLoading ? (
+              <div className="grid grid-cols-4 gap-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-20 rounded-xl" />
+                ))}
+              </div>
+            ) : metricsError ? (
+              <ErrorState
+                title="Model metrikleri yüklenemedi"
+                detail={metricsError.message}
+                onRetry={() => void refetchMetrics()}
+              />
+            ) : metrics ? (
+              <>
+                <div className="grid grid-cols-4 gap-3 text-center">
+                  {[
+                    { label: "ROC-AUC", value: metrics.roc_auc.toFixed(4) },
+                    { label: "Average Precision", value: metrics.avg_precision.toFixed(4) },
+                    {
+                      label: "CV Average Precision",
+                      value: metrics.cv_avg_precision?.toFixed(4) ?? "—",
+                    },
+                    {
+                      label: "Pozitif Oranı (eğitim)",
+                      value: metrics.positive_rate_train
+                        ? `%${(metrics.positive_rate_train * 100).toFixed(1)}`
+                        : "—",
+                    },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="space-y-1 rounded-xl bg-slate-800 p-3">
+                      <p className="text-xs text-slate-500">{label}</p>
+                      <p className="text-lg font-bold text-brand">{value}</p>
                     </div>
-                    <div className="w-px bg-slate-700" />
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(metrics.best_params).map(([k, v]) => (
+                    <span
+                      key={k}
+                      className="rounded-md bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-400"
+                    >
+                      {k}={String(v)}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <ResponsiveContainer width="100%" height={150}>
+              <BarChart data={FP_TREND} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                <XAxis dataKey="week" tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} />
+                <YAxis tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} axisLine={false} />
+                <Tooltip contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }} />
+                <Legend iconType="square" wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="kapan"  fill={CHART.accent} fillOpacity={0.8} radius={[3,3,0,0]} name="KAPAN FP"  />
+                <Bar dataKey="legacy" fill={CHART.neutral} fillOpacity={0.6} radius={[3,3,0,0]} name="Legacy FP" />
+              </BarChart>
+            </ResponsiveContainer>
+            <p className="text-[10px] text-slate-600">
+              Haftalık false-positive trendi temsilidir; metrics.json bu kırılımı
+              içermiyor.
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Canlı mutabakat — offline değerlendirmeyle KARIŞTIRMA */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Canlı Çalışma Karşılaştırması</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Son 24 saatte ML skoru ile kural motorunun mutabakatı — etiketli
+              veri değil.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {shadowLoading ? (
+              <Skeleton className="h-32 rounded-xl" />
+            ) : !shadow || shadow.total_compared === 0 ? (
+              <EmptyState
+                title="Karşılaştırılacak işlem yok"
+                hint="Son 24 saatte işlem kaydı bulunmuyor. Demo senaryosunu başlatın."
+                className="border-0 bg-transparent p-4"
+              />
+            ) : (
+              <>
+                <div className="rounded-xl bg-slate-800 p-3 text-center">
+                  <p className="text-xs text-slate-500">Mutabakat Oranı</p>
+                  <p className="text-2xl font-bold text-safe">
+                    %{(shadow.agreement_rate * 100).toFixed(1)}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-slate-500">
+                    {formatNum(shadow.total_compared)} işlem karşılaştırıldı
+                  </p>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  {[
+                    ["Her ikisi de işaretledi", shadow.both_flagged, "text-slate-200"],
+                    ["Yalnız ML işaretledi", shadow.ml_only_flagged, "text-brand"],
+                    ["Yalnız kural işaretledi", shadow.rule_only_flagged, "text-warning"],
+                    ["Hiçbiri işaretlemedi", shadow.neither_flagged, "text-slate-500"],
+                  ].map(([label, value, tone]) => (
+                    <div key={String(label)} className="flex justify-between">
+                      <span className="text-slate-500">{label}</span>
+                      <span className={`font-semibold ${tone}`}>{formatNum(Number(value))}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Sızıntı düzeltmesi — önce/sonra */}
+      {metrics?.previous_evaluation && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Veri Sızıntısı Düzeltmesi — Önce / Sonra</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Aynı model mimarisi, düzeltilmiş değerlendirme yöntemi.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                {
+                  label: "Average Precision (ana metrik)",
+                  before: metrics.previous_evaluation.avg_precision,
+                  after: metrics.avg_precision,
+                },
+                {
+                  label: "ROC-AUC (ikincil)",
+                  before: metrics.previous_evaluation.roc_auc,
+                  after: metrics.roc_auc,
+                },
+              ].map(({ label, before, after }) => (
+                <div key={label} className="rounded-xl bg-slate-800 p-3">
+                  <p className="mb-2 text-xs text-slate-500">{label}</p>
+                  <div className="flex items-baseline gap-3">
                     <div>
-                      <p className="text-[10px] text-slate-500">Legacy</p>
-                      <p className={`text-lg font-bold ${danger && legacy > kapan ? "text-danger" : "text-slate-400"}`}>{legacy}</p>
+                      <p className="text-[10px] text-slate-600">sızıntılı</p>
+                      <p className="font-mono text-lg font-bold text-slate-500 line-through">
+                        {before.toFixed(4)}
+                      </p>
+                    </div>
+                    <span className="text-slate-600">→</span>
+                    <div>
+                      <p className="text-[10px] text-brand">düzeltilmiş</p>
+                      <p className="font-mono text-lg font-bold text-brand">
+                        {after.toFixed(4)}
+                      </p>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-            <ResponsiveContainer width="100%" height={150}>
-              <BarChart data={FP_TREND} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="week" tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} />
-                <YAxis tick={{ fill: "#64748b", fontSize: 10 }} tickLine={false} axisLine={false} />
-                <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }} />
-                <Legend iconType="square" wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="kapan"  fill="#0EA5E9" fillOpacity={0.8} radius={[3,3,0,0]} name="KAPAN FP"  />
-                <Bar dataKey="legacy" fill="#475569" fillOpacity={0.6} radius={[3,3,0,0]} name="Legacy FP" />
-              </BarChart>
-            </ResponsiveContainer>
+            <p className="text-[10px] leading-relaxed text-slate-600">
+              {metrics.previous_evaluation.note}
+            </p>
           </CardContent>
         </Card>
+      )}
 
-        {/* Radar chart */}
-        <Card>
-          <CardHeader><CardTitle>Performans Radar</CardTitle></CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={230}>
-              <RadarChart data={RADAR_DATA}>
-                <PolarGrid stroke="#1e293b" />
-                <PolarAngleAxis dataKey="subject" tick={{ fill: "#94a3b8", fontSize: 10 }} />
-                <Radar name="KAPAN"  dataKey="kapan"  stroke="#0EA5E9" fill="#0EA5E9" fillOpacity={0.2} strokeWidth={2} />
-                <Radar name="Legacy" dataKey="legacy" stroke="#475569" fill="#475569" fillOpacity={0.1} strokeWidth={1.5} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #1e293b", borderRadius: 8, fontSize: 11 }} />
-              </RadarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Metrics table */}
+      {/* Eşik analizi — gerçek ölçüm */}
       <Card>
-        <CardHeader><CardTitle>Model Performans Metrikleri</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>Eşik Analizi</CardTitle>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {sourceLine} · üretim eşiği <span className="font-mono text-brand">0.75</span>
+          </p>
+        </CardHeader>
         <CardContent>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-500 text-xs uppercase tracking-wide">
-                {["Metrik", "KAPAN", "Legacy Sistem", "Fark"].map((h) => (
-                  <th key={h} className="pb-2 text-left font-medium">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/50">
-              {METRICS_TABLE.map((row) => {
-                const diff = !isNaN(Number(row.kapan)) && !isNaN(Number(row.legacy))
-                  ? `+${(Number(row.kapan) - Number(row.legacy)).toFixed(3)}`
-                  : "—";
-                return (
-                  <tr key={row.metric} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-2.5 text-slate-400">{row.metric}</td>
-                    <td className="py-2.5 font-bold text-brand font-mono">{row.kapan}</td>
-                    <td className="py-2.5 text-slate-500 font-mono">{row.legacy}</td>
-                    <td className="py-2.5">
-                      <Badge variant="success" className="text-xs">{diff}</Badge>
-                    </td>
+          {metricsLoading ? (
+            <Skeleton className="h-40 rounded-xl" />
+          ) : metricsError || !metrics?.threshold_metrics ? (
+            <ErrorState
+              title="Eşik tablosu yüklenemedi"
+              detail={metricsError?.message ?? curveMissing}
+              onRetry={() => void refetchMetrics()}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-500">
+                    {["Eşik", "Precision", "Recall", "F1", "FP Oranı", "FP Adedi", "Kaçan", "Alert/10k"].map((h) => (
+                      <th key={h} className="pb-2 text-left font-medium whitespace-nowrap">{h}</th>
+                    ))}
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800/50">
+                  {metrics.threshold_metrics.map((row) => {
+                    const isProduction = Math.abs(row.threshold - 0.75) < 0.001;
+                    return (
+                      <tr
+                        key={row.threshold}
+                        className={isProduction ? "bg-brand/10" : "hover:bg-slate-800/30 transition-colors"}
+                      >
+                        <td className="py-2.5 font-mono font-bold text-slate-200">
+                          {row.threshold.toFixed(2)}
+                          {isProduction && (
+                            <Badge variant="info" className="ml-2 text-[9px]">üretim</Badge>
+                          )}
+                        </td>
+                        <td className="py-2.5 font-mono text-brand">{row.precision.toFixed(3)}</td>
+                        <td className="py-2.5 font-mono text-slate-300">{row.recall.toFixed(3)}</td>
+                        <td className="py-2.5 font-mono text-slate-300">{row.f1.toFixed(4)}</td>
+                        <td className="py-2.5 font-mono text-warning">{row.false_positive_rate.toFixed(6)}</td>
+                        <td className="py-2.5 font-mono text-slate-400">{formatNum(row.false_positive_count)}</td>
+                        <td className="py-2.5 font-mono text-danger">{formatNum(row.false_negative_count)}</td>
+                        <td className="py-2.5 font-mono text-slate-400">{row.alerts_per_10k_transactions.toFixed(1)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {metrics.evaluation_set?.note && (
+                <p className="mt-3 text-[10px] leading-relaxed text-slate-600">
+                  {metrics.evaluation_set.note}
+                </p>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

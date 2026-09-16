@@ -1,4 +1,16 @@
-// Realistic mock data — used as initialData / fallback when backend is unavailable
+// Demo yedeği — API'ye ulaşılamadığında gösterilir.
+// Tip anotasyonları types/view.ts'ten gelir: canlı veri ile demo verisi aynı
+// sözleşmeye uymak zorunda, ayrışırlarsa tsc hata verir.
+
+import type {
+  AccountProfileView,
+  AlertView,
+  DashboardView,
+  NetworkGraphView,
+  ShadowComparisonView,
+  TimeseriesPointView,
+  TransactionView,
+} from "@/types/view";
 
 export const MOCK_IBANS = {
   STATION:  "TR330006200519786457841326",
@@ -20,7 +32,7 @@ function ago(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
 
-export const mockDashboardStats = {
+export const mockDashboardStats: DashboardView = {
   total_transactions_24h: 1_247,
   total_volume_24h: 45_670_000,
   avg_risk_score: 0.23,
@@ -39,14 +51,14 @@ export const mockDashboardStats = {
   model_auc: 0.9966,
 };
 
-export const mockTimeseries = Array.from({ length: 24 }, (_, i) => ({
+export const mockTimeseries: TimeseriesPointView[] = Array.from({ length: 24 }, (_, i) => ({
   bucket: new Date(Date.now() - (23 - i) * 3_600_000).toISOString(),
   tx_count: Math.floor(40 + Math.random() * 80),
   avg_risk: parseFloat((0.1 + Math.random() * 0.35).toFixed(3)),
   volume: Math.floor(1_000_000 + Math.random() * 4_000_000),
 }));
 
-export const mockTransactions = [
+export const mockTransactions: TransactionView[] = [
   { id: "tx-001", sender_iban: MOCK_IBANS.MULE_1, receiver_iban: MOCK_IBANS.STATION, amount: 48_500, channel: "EFT",    risk_score: 0.94, kpn_codes: ["KPN-104","KPN-101"], severity: "CRITICAL", created_at: ago(2)  },
   { id: "tx-002", sender_iban: MOCK_IBANS.MULE_2, receiver_iban: MOCK_IBANS.STATION, amount: 47_900, channel: "FAST",   risk_score: 0.88, kpn_codes: ["KPN-104"],           severity: "HIGH",     created_at: ago(5)  },
   { id: "tx-003", sender_iban: MOCK_IBANS.NORMAL_1, receiver_iban: MOCK_IBANS.NORMAL_2, amount: 1_200, channel: "MOBILE", risk_score: 0.04, kpn_codes: [],                severity: "LOW",      created_at: ago(7)  },
@@ -59,7 +71,7 @@ export const mockTransactions = [
   { id: "tx-010", sender_iban: MOCK_IBANS.MULE_7, receiver_iban: MOCK_IBANS.STATION, amount: 47_500, channel: "EFT",    risk_score: 0.85, kpn_codes: ["KPN-104","KPN-106"], severity: "HIGH",   created_at: ago(45) },
 ];
 
-export const mockAlerts = [
+export const mockAlerts: AlertView[] = [
   {
     id: "alert-001", transaction_id: "tx-001", kpn_code: "KPN-104",
     kpn_description: "Smurfing deseni tespit edildi — 50.000 TL eşiğinin altında bölünmüş işlemler",
@@ -119,7 +131,7 @@ export const mockAlerts = [
   },
 ];
 
-export const mockNetworkGraph = {
+export const mockNetworkGraph: NetworkGraphView = {
   nodes: [
     { id: MOCK_IBANS.STATION,    label: "İSTASYON", pagerank: 0.18, betweenness: 0.45, community: 0, risk_score: 0.89, type: "station"    },
     { id: MOCK_IBANS.MULE_1,     label: "ARAÇ-1",  pagerank: 0.06, betweenness: 0.08, community: 1, risk_score: 0.94, type: "suspicious"  },
@@ -151,7 +163,7 @@ export const mockNetworkGraph = {
   ],
 };
 
-export const mockShadowComparison = {
+export const mockShadowComparison: ShadowComparisonView = {
   total_transactions: 1247,
   kapan_alerts: 47,
   legacy_alerts: 89,
@@ -167,7 +179,7 @@ export const mockShadowComparison = {
   legacy_f1: 0.694,
 };
 
-export const mockAccountProfile = {
+export const mockAccountProfile: AccountProfileView = {
   iban: MOCK_IBANS.STATION,
   risk_score: 0.89,
   is_flagged: true,

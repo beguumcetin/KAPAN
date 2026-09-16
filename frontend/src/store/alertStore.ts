@@ -1,22 +1,13 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { toAlertViews } from "@/lib/adapters";
 import { mockAlerts } from "@/lib/mockData";
+import { useDataSourceStore } from "@/store/dataSourceStore";
+import type { AlertUpdate } from "@/types/api";
+import type { AlertView } from "@/types/view";
 
-export interface Alert {
-  id: string;
-  transaction_id: string;
-  kpn_code: string;
-  kpn_description: string | null;
-  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  status: "OPEN" | "INVESTIGATING" | "ESCALATED" | "CLOSED" | "FALSE_POSITIVE";
-  risk_score: number;
-  account_iban: string;
-  shap_values: Record<string, number> | null;
-  explanation: string | null;
-  analyst_note: string | null;
-  assigned_to: string | null;
-  created_at: string;
-}
+/** Ekranların kullandığı alert biçimi — bkz. types/view.ts */
+export type Alert = AlertView;
 
 interface AlertStore {
   alerts: Alert[];
@@ -25,13 +16,17 @@ interface AlertStore {
   error: string | null;
   selectedAlert: Alert | null;
   fetchAlerts: (params?: Record<string, string>) => Promise<void>;
-  updateAlert: (id: string, patch: Partial<Alert>) => Promise<void>;
+  updateAlert: (id: string, patch: AlertUpdate) => Promise<void>;
   setSelected: (alert: Alert | null) => void;
+  clearError: () => void;
 }
 
+const ENDPOINT = "alerts";
+
 export const useAlertStore = create<AlertStore>((set, get) => ({
-  alerts: mockAlerts as unknown as Alert[],
-  total: mockAlerts.length,
+  // Demo verisiyle DEĞİL, boş başlar. Mock yalnızca API hatasında yüklenir.
+  alerts: [],
+  total: 0,
   loading: false,
   error: null,
   selectedAlert: null,
@@ -39,25 +34,31 @@ export const useAlertStore = create<AlertStore>((set, get) => ({
   fetchAlerts: async (params) => {
     set({ loading: true, error: null });
     try {
-      const data = await api.listAlerts(params) as { items: Alert[]; total: number };
-      set({ alerts: data.items as Alert[], total: data.total, loading: false });
-    } catch {
-      set({ alerts: mockAlerts as Alert[], total: mockAlerts.length, loading: false });
+      const data = await api.listAlerts(params);
+      set({ alerts: toAlertViews(data), total: data.total, loading: false });
+      useDataSourceStore.getState().reportSuccess(ENDPOINT);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      set({ alerts: mockAlerts, total: mockAlerts.length, loading: false, error: message });
+      useDataSourceStore.getState().reportFailure(ENDPOINT, message);
     }
   },
 
   updateAlert: async (id, patch) => {
+    const previous = get().alerts;
+    // Optimistic update — hata olursa aşağıda geri alınır.
+    set((state) => ({
+      alerts: state.alerts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+      error: null,
+    }));
     try {
       await api.updateAlert(id, patch);
-      set((state) => ({
-        alerts: state.alerts.map((a) => a.id === id ? { ...a, ...patch } : a),
-      }));
-    } catch {
-      set((state) => ({
-        alerts: state.alerts.map((a) => a.id === id ? { ...a, ...patch } : a),
-      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      set({ alerts: previous, error: `Alert güncellenemedi: ${message}` });
     }
   },
 
   setSelected: (alert) => set({ selectedAlert: alert }),
+  clearError: () => set({ error: null }),
 }));

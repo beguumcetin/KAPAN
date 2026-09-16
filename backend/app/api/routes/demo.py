@@ -6,6 +6,7 @@ Jüri sunumu için adım adım dolandırıcılık tespiti senaryosu çalıştır
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from datetime import datetime, timedelta
 from fastapi import APIRouter, BackgroundTasks
@@ -17,6 +18,8 @@ from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
 from app.services.aml_engine import aml_engine
 from app.services.demo_manager import demo_manager
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["demo"])
 
@@ -35,7 +38,26 @@ MULE_IBANS = [
     "TR450062000789012345678001",
 ]
 
-RECIPIENT_IBAN = "TR330006100519786457999999"
+# ── Katmanlı çıkış zinciri ────────────────────────────────────────────────────
+#
+# Topoloji: 8 kurye → Ahmet (toplayıcı) → ARA-1 → 3 dağıtım hesabı → 2 çıkış.
+#
+# Ahmet'in ÇIKIŞ DERECESİ 1 kalmak zorunda: KPN-102'nin star_topology_score'u
+# in_degree/out_degree/20 ile hesaplanıyor ve 0.4 eşiğini ancak 9/1/20 = 0.45
+# ile aşıyor. Ahmet iki hesaba bölseydi 0.225'e düşüp kural susardı — bu yüzden
+# dallanma bir alt kademede, ARA-1'de başlıyor.
+RECIPIENT_IBAN = "TR330006100519786457999999"   # ARA-1 (ilk ara hesap)
+
+LAYER2_IBANS = [
+    "TR120001000111222333444001",
+    "TR340004000222333444555001",
+    "TR560010000333444555666001",
+]
+
+EXIT_IBANS = [
+    "TR780015000444555666777001",
+    "TR900046000555666777888001",
+]
 
 # ── Demo adımları ─────────────────────────────────────────────────────────────
 
@@ -79,7 +101,8 @@ STEPS = [
     {
         "step": 5, "total_steps": 8,
         "title": "KPN-103 İstasyon Hesap — Para 12dk'da Çıkıyor",
-        "description": "142.500 TL, gelişinden 12 dakika sonra yabancı alıcıya EFT ile gönderildi. "
+        "description": "142.500 TL, gelişinden 12 dakika sonra ara hesaba EFT ile gönderildi; "
+                        "oradan 3 dağıtım hesabına bölünüp 2 çıkış hesabına aktarıldı. "
                         "Giriş/çıkış dengesi %4. KPN-103 İstasyon Hesap tetiklendi.",
         "type": "critical",
         "icon": "arrow-right-left",
@@ -88,14 +111,15 @@ STEPS = [
     },
     {
         "step": 6, "total_steps": 8,
-        "title": "KAPAN Tespiti — 0.3 Saniye",
-        "description": "KPN-101 + KPN-103 + KPN-104 + KPN-999 eş zamanlı tetiklendi. "
-                        "Risk Skoru: 0.993 — KRİTİK. Tespit süresi: 0.3 saniye.",
+        "title": "KAPAN Tespiti — Zincirin Tamamı",
+        "description": "Ağın üç halkası ayrı ayrı işaretlendi: 8 kurye işleminde "
+                        "KPN-104 (smurfing), gece transferinde KPN-101, çıkış "
+                        "işleminde KPN-102 + KPN-103. Kritik risk eşiğini aşan "
+                        "işlemler ayrıca KPN-999 aldı.",
         "type": "detection",
         "icon": "shield-alert",
-        "kpn": "KPN-999",
-        "risk_score": 0.993,
-        "detection_ms": 312,
+        # Sabit skor yerine adım verisi çalışma anında dolduruluyor.
+        "kpn": "KPN-103",
     },
     {
         "step": 7, "total_steps": 8,
@@ -139,6 +163,10 @@ async def _analyze(tx: Transaction, db: AsyncSession) -> dict:
             "alert_ids": result.alert_ids,
         }
     except Exception as exc:
+        # Demo akışı kesilmesin ama hata görünmez kalmasın — bu işlem risk 0.00
+        # ile kayda geçer ve ekranda fark edilir.
+        logger.exception("Demo: işlem analizi başarısız (%s → %s)",
+                         tx.sender_iban, tx.receiver_iban)
         return {"risk_score": 0.0, "kpn_codes": [], "alert_ids": [], "error": str(exc)}
 
 
@@ -147,6 +175,10 @@ async def _analyze(tx: Transaction, db: AsyncSession) -> dict:
 async def run_demo_scenario() -> None:
     async with AsyncSessionLocal() as db:
         await _run_demo_inner(db)
+        # get_db() gibi otomatik commit eden bir bağımlılık yok; bu olmadan
+        # senaryonun ürettiği işlem ve alert'ler oturum kapanınca geri alınır
+        # ve analist paneli demo sonrası boş kalır.
+        await db.commit()
 
 
 async def _run_demo_inner(db: AsyncSession) -> None:
@@ -159,6 +191,8 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     for mule in MULE_IBANS:
         await _ensure_account(db, mule)
     await _ensure_account(db, RECIPIENT_IBAN)
+    for iban in (*LAYER2_IBANS, *EXIT_IBANS):
+        await _ensure_account(db, iban)
 
     # Temiz geçmiş (3 ay) — veritabanına yazmıyoruz, sadece bilgi
     await asyncio.sleep(1.5)
@@ -181,8 +215,11 @@ async def _run_demo_inner(db: AsyncSession) -> None:
         smurfing_txs.append(tx)
     await db.flush()
 
+    # 8 işlemin tamamı analiz edilir. Eskiden yalnızca son 2'si analiz ediliyordu;
+    # bu hem tabloda 6 işlemi risk 0.00 ile bırakıyor hem de kalan 6 kenar grafa
+    # girmediği için Ahmet'in in-degree'sini 3'e düşürüp KPN-102'yi susturuyordu.
     analysis_results = []
-    for tx in smurfing_txs[-2:]:  # sadece son 2'yi analiz et (hız için)
+    for tx in smurfing_txs:
         res = await _analyze(tx, db)
         analysis_results.append(res)
 
@@ -236,6 +273,39 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     await db.flush()
     exit_res = await _analyze(exit_tx, db)
 
+    # ── Katmanlı dağıtım: ARA-1 → 3 dağıtım hesabı → 2 çıkış ──────────────
+    # Zincir aynı pencerede kalıyor ki her kademede station_score tetiklensin.
+    layer_txs: list[Transaction] = []
+
+    split_amounts = [52_000.0, 47_000.0, 39_000.0]
+    for i, (dest, amount) in enumerate(zip(LAYER2_IBANS, split_amounts)):
+        layer_txs.append(Transaction(
+            sender_iban=RECIPIENT_IBAN, receiver_iban=dest,
+            amount=amount, currency="TRY",
+            channel=TransactionChannel.FAST,
+            timestamp=now.replace(hour=3, minute=31 + i * 3, second=0, microsecond=0),
+        ))
+
+    exit_pairs = [
+        (LAYER2_IBANS[0], EXIT_IBANS[0], 51_000.0, 45),
+        (LAYER2_IBANS[1], EXIT_IBANS[1], 46_000.0, 48),
+        (LAYER2_IBANS[2], EXIT_IBANS[0], 38_000.0, 52),
+    ]
+    for sender, dest, amount, minute in exit_pairs:
+        layer_txs.append(Transaction(
+            sender_iban=sender, receiver_iban=dest,
+            amount=amount, currency="TRY",
+            channel=TransactionChannel.EFT,
+            timestamp=now.replace(hour=3, minute=minute, second=0, microsecond=0),
+        ))
+
+    for tx in layer_txs:
+        db.add(tx)
+    await db.flush()
+
+    # Hepsi analiz edilir — risk 0.00 kalan işlem bırakmıyoruz.
+    layer_results = [await _analyze(tx, db) for tx in layer_txs]
+
     await demo_manager.broadcast({
         **STEPS[4],
         "elapsed_ms": int((time.perf_counter() - t0) * 1000),
@@ -245,18 +315,34 @@ async def _run_demo_inner(db: AsyncSession) -> None:
             "risk_score": exit_res.get("risk_score", 0.97),
             "kpn_codes": exit_res.get("kpn_codes", ["KPN-103"]),
             "alert_ids": exit_res.get("alert_ids", []),
+            "layers": {
+                "intermediate": 1,
+                "distribution": len(LAYER2_IBANS),
+                "exit": len(EXIT_IBANS),
+                "transactions": len(layer_txs),
+            },
         },
     })
     await asyncio.sleep(2.0)
 
     # ADIM 6 — Tespit mesajı
     detection_ms = int((time.perf_counter() - t0) * 1000)
+    # Senaryo boyunca gerçekten tetiklenen kodların birleşimi — sabit liste değil.
+    triggered: list[str] = []
+    for res in (*analysis_results, night_res, exit_res, *layer_results):
+        for code in res.get("kpn_codes", []):
+            if code not in triggered:
+                triggered.append(code)
+    peak_risk = max(
+        (r.get("risk_score", 0.0) for r in (*analysis_results, night_res, exit_res, *layer_results)),
+        default=0.0,
+    )
     await demo_manager.broadcast({
         **STEPS[5],
         "elapsed_ms": detection_ms,
         "data": {
-            "risk_score": 0.993,
-            "kpn_codes": ["KPN-101", "KPN-103", "KPN-104", "KPN-999"],
+            "risk_score": round(peak_risk, 3),
+            "kpn_codes": sorted(triggered),
             "detection_ms": detection_ms,
         },
     })

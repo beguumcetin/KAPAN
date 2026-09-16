@@ -31,19 +31,50 @@ logger = logging.getLogger(__name__)
 
 # ── Feature registry ──────────────────────────────────────────────────────────
 
+# MODELE GİREN özellikler. extract_features() bunlardan fazlasını döndürür —
+# KPN kuralları (105, 104, 106, 107) modelden çıkarılan özellikleri hâlâ
+# okuyor, o yüzden hesaplanmaya devam ediyorlar; sadece modele beslenmiyorlar.
+#
+# Çıkarılanlar ve nedeni:
+#   geo_dispersion_score          → tüm veri seti üzerinden hesaplandığı için
+#                                   tek işlem açısından geleceği görüyordu
+#   tx_velocity_1h/24h,
+#   burst_score,
+#   avg_incoming_interval,
+#   amount_vs_baseline_ratio,
+#   new_counterparty_ratio,
+#   sender/receiver_historical_risk,
+#   counterparty_alert_count      → eğitimde sabit yazılıyordu, serve'de canlı:
+#                                   model bunları kullanmayı öğrenemezdi
 GRAPH_FEATURE_NAMES: list[str] = [
     "degree_centrality", "betweenness_centrality", "closeness_centrality",
     "pagerank", "eigenvector_centrality",
     "triangle_count", "clustering_coefficient", "community_id",
-    "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
     "incoming_ratio", "outgoing_ratio", "net_flow", "max_single_tx_ratio",
     "night_tx_ratio", "weekend_ratio", "inter_tx_variance",
     "fan_in_score", "fan_out_score", "star_topology_score", "station_score",
-    "amount_vs_baseline_ratio", "new_counterparty_ratio", "geo_dispersion_score",
     "log_amount", "structuring_score", "round_amount_flag",
-    "sender_historical_risk", "receiver_historical_risk", "counterparty_alert_count",
     "amount_normalized", "channel_encoded", "cross_bank_flag",
+    "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
+    "amount_vs_baseline_ratio", "new_counterparty_ratio",
+    "sender_historical_risk", "receiver_historical_risk", "counterparty_alert_count",
 ]
+
+# Kural motorunun okuduğu ama modele girmeyen özellikler.
+RULE_ONLY_FEATURE_NAMES: list[str] = [
+    "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
+    "amount_vs_baseline_ratio", "new_counterparty_ratio", "geo_dispersion_score",
+    "sender_historical_risk", "receiver_historical_risk", "counterparty_alert_count",
+]
+
+# Fan skorları log ölçekli: doğrusal clip(deg/30) 30 ve üstü tüm dereceleri
+# 1.0'a eziyordu, yüksek dereceli hub hesaplar birbirinden ayrışamıyordu.
+FAN_LOG_SCALE: float = 500.0
+
+
+def fan_score(degree: float) -> float:
+    return float(np.clip(math.log1p(degree) / math.log1p(FAN_LOG_SCALE), 0.0, 1.0))
+
 
 CHANNEL_ENC: dict[str, float] = {
     "EFT": 0, "FAST": 1, "ATM": 2, "POS": 3, "MOBILE": 4, "INTERNET": 5, "BRANCH": 6,
@@ -66,19 +97,29 @@ class GraphEngine:
     def update_graph(self, transactions: list[dict[str, Any]]) -> None:
         self.graph.clear()
         for tx in transactions:
-            self._add_edge(tx["sender_iban"], tx["receiver_iban"], tx["amount"])
+            self._add_edge(
+                tx["sender_iban"], tx["receiver_iban"], tx["amount"], tx.get("timestamp")
+            )
         self._dirty = True
 
-    def add_transaction(self, sender: str, receiver: str, amount: float) -> None:
-        self._add_edge(sender, receiver, amount)
+    def add_transaction(
+        self, sender: str, receiver: str, amount: float, timestamp: Any = None
+    ) -> None:
+        self._add_edge(sender, receiver, amount, timestamp)
         self._dirty = True
 
-    def _add_edge(self, src: str, dst: str, amt: float) -> None:
+    def _add_edge(self, src: str, dst: str, amt: float, timestamp: Any = None) -> None:
+        ts = _naive(timestamp) if timestamp is not None else None
         if self.graph.has_edge(src, dst):
-            self.graph[src][dst]["weight"] += amt
-            self.graph[src][dst]["count"] += 1
+            edge = self.graph[src][dst]
+            edge["weight"] += amt
+            edge["count"] += 1
+            # Keep the most recent leg — edge age is drawn from it.
+            prev = edge.get("last_timestamp")
+            if ts is not None and (prev is None or ts > prev):
+                edge["last_timestamp"] = ts
         else:
-            self.graph.add_edge(src, dst, weight=amt, count=1)
+            self.graph.add_edge(src, dst, weight=amt, count=1, last_timestamp=ts)
 
     # ── Main feature extractor ────────────────────────────────────────────────
 
@@ -305,10 +346,10 @@ class GraphEngine:
     # ── Topology ──────────────────────────────────────────────────────────────
 
     def _fan_in_score(self, iban: str) -> float:
-        return float(np.clip(self.graph.in_degree(iban) / 30.0, 0, 1)) if iban in self.graph else 0.0
+        return fan_score(self.graph.in_degree(iban)) if iban in self.graph else 0.0
 
     def _fan_out_score(self, iban: str) -> float:
-        return float(np.clip(self.graph.out_degree(iban) / 30.0, 0, 1)) if iban in self.graph else 0.0
+        return fan_score(self.graph.out_degree(iban)) if iban in self.graph else 0.0
 
     def _star_topology_score(self, iban: str) -> float:
         if iban not in self.graph:
@@ -331,6 +372,15 @@ class GraphEngine:
                     forwarded += out_amt
                     break
         return float(np.clip(forwarded / (total_in or 1.0), 0, 1))
+
+    def topology_scores(self, iban: str, txs: list[dict[str, Any]]) -> dict[str, float]:
+        """Topology signals for one account — used to label nodes for the UI."""
+        return {
+            "station_score": self._station_score(txs, iban),
+            "fan_in_score": self._fan_in_score(iban),
+            "fan_out_score": self._fan_out_score(iban),
+            "star_topology_score": self._star_topology_score(iban),
+        }
 
     # ── Behavioral ────────────────────────────────────────────────────────────
 
@@ -381,7 +431,30 @@ class GraphEngine:
         nodes = nx.ego_graph(self.graph, iban, radius=radius, undirected=True).nodes()
         return self.graph.subgraph(nodes).copy()
 
-    def to_d3(self, subgraph: nx.DiGraph) -> dict:
+    def to_d3(
+        self,
+        subgraph: nx.DiGraph,
+        *,
+        risk_scores: dict[str, float] | None = None,
+        node_types: dict[str, str] | None = None,
+        now: datetime | None = None,
+    ) -> dict:
+        """
+        D3 force-directed payload.
+
+        `source`/`target` are node ids so d3.forceLink().id() resolves them
+        directly; `source_index`/`target_index` keep the positional form for
+        callers that still address nodes by index.
+        """
+        # Centrality lives in the engine-level cache and is computed lazily —
+        # without this, pagerank/betweenness serialise as 0 on a fresh engine.
+        self._maybe_recompute_centrality()
+        self._maybe_recompute_communities()
+
+        risk_scores = risk_scores or {}
+        node_types = node_types or {}
+        reference_time = _naive(now) if now is not None else datetime.utcnow()
+
         node_list = list(subgraph.nodes())
         idx = {n: i for i, n in enumerate(node_list)}
         return {
@@ -389,16 +462,27 @@ class GraphEngine:
                 {"id": n, "index": i, "label": n[-8:],
                  "pagerank": self._pr.get(n, 0.0),
                  "betweenness": self._bc.get(n, 0.0),
-                 "community": self._communities.get(n, 0)}
+                 "community": self._communities.get(n, 0),
+                 "risk_score": float(risk_scores.get(n, 0.0)),
+                 "type": node_types.get(n, "normal")}
                 for i, n in enumerate(node_list)
             ],
             "links": [
-                {"source": idx[u], "target": idx[v],
-                 "weight": d.get("weight", 0), "count": d.get("count", 0)}
+                {"source": u, "target": v,
+                 "source_index": idx[u], "target_index": idx[v],
+                 "weight": d.get("weight", 0), "count": d.get("count", 0),
+                 "age_hours": self._edge_age_hours(d, reference_time)}
                 for u, v, d in subgraph.edges(data=True)
                 if u in idx and v in idx
             ],
         }
+
+    @staticmethod
+    def _edge_age_hours(edge_data: dict[str, Any], now: datetime) -> float:
+        last_ts = edge_data.get("last_timestamp")
+        if not isinstance(last_ts, datetime):
+            return 0.0
+        return max(0.0, round((now - _naive(last_ts)).total_seconds() / 3600.0, 3))
 
     def to_cytoscape(self, subgraph: nx.DiGraph) -> dict:
         return {
@@ -412,6 +496,12 @@ class GraphEngine:
 
 
 # ── Utility ───────────────────────────────────────────────────────────────────
+
+def _naive(ts: Any) -> datetime:
+    """Drop tzinfo so DB-sourced aware timestamps stay comparable with utcnow()."""
+    dt = _parse_ts(ts)
+    return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+
 
 def _parse_ts(ts: Any) -> datetime:
     if isinstance(ts, datetime):

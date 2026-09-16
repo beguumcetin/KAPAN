@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     # ML Model
     MODEL_PATH: str = Field(default="model/artifacts/xgboost_model.json")
     SHAP_EXPLAINER_PATH: str = Field(default="model/artifacts/shap_explainer.pkl")
+    MODEL_METRICS_PATH: str = Field(default="model/artifacts/metrics.json")
     MODEL_THRESHOLD: float = Field(default=0.75)
 
     # AML Engine

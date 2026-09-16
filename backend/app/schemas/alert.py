@@ -11,6 +11,9 @@ class AlertRead(BaseModel):
 
     id: uuid.UUID
     transaction_id: uuid.UUID
+    # Alert tablosunda yok — ilgili işlemden join ile gelir.
+    account_iban: str
+    risk_score: float
     kpn_code: str
     kpn_description: str | None
     severity: AlertSeverity
