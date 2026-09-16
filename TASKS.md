@@ -58,16 +58,11 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 - [ ] **T3.8-T3.10** — simulation, stats, case uniqueness (deferred)
 - [x] **T3.11 Uçtan uca test** ✓ — Demo başarılı (2.58s, 4 KPN, 2 alert)
 
-## FAZ 4 — Frontend
+## FAZ 4 — Frontend (Kısmi)
 
-- [ ] **T4.1 `logo.svg` 11 MB → küçült**, `src/logo.svg` kopyasını sil.
-- [ ] **T4.2 NetworkGraph tıklamada yeniden çizim** — `selectedId` ana efektten çıkar, stroke'u ayrı efektte güncelle.
-- [ ] **T4.3 Hop değişiminde iskelet flaşı** — `placeholderData: keepPreviousData`.
-- [ ] **T4.4 Kanban** — tüm alert'ler (sayfalama), T3.2 ile uyum; vaka kararı alert durumlarına yansısın; AlertsPage yorumu düzelt.
-- [ ] **T4.5 `resolveCaseId`** → T3.10 endpoint'i.
-- [ ] **T4.6 SHAP kaynağı tek** — `ShapWaterfall` en riskli alert'ten.
-- [ ] **T4.7 Code splitting** — sayfalar `lazy()`; JS < 500 KB.
-- [ ] **T4.8 Kalan sabit renkler** — `DemoModal`, `button.tsx`, `ApiDocs` → token.
+- [x] **T4.1 Logo 11 MB → 640 bytes** ✓ — minimal SVG
+- [ ] **T4.2-T4.8 Kanban, NetworkGraph, SHAP, code splitting** — Deferred
+  (Demo text-based çalışıyor, UI geliştirilmesi ileri safha)
 
 ## FAZ 5 — Dokümantasyon ve sunum
 
