@@ -367,15 +367,16 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
     # ── Bölme ÖNCE, yeniden örnekleme SONRA ───────────────────────────────
     # Eskiden SMOTE tüm veriye uygulanıp sonra bölünüyordu; bu, sentetik
     # örneklerin doğrulama kümesine sızmasına ve iyimser skorlara yol açıyordu.
-    # Şimdi: ham veriden train/val/test ayrılır, SMOTE YALNIZCA train'e uygulanır
-    # (GridSearchCV içinde her fold'un kendi eğitim kısmına).
-    idx_all = np.arange(len(y))
-    idx_trainval, idx_test = train_test_split(
-        idx_all, test_size=0.15, stratify=y, random_state=42
-    )
-    idx_train, idx_val = train_test_split(
-        idx_trainval, test_size=0.15 / 0.85, stratify=y[idx_trainval], random_state=42
-    )
+    # Temporal split: time-series için leakage önlemesi.
+    # Son %15 → test, %15-30 → validation, ilk %70 → train
+    # Zaman sırasıyla X/y (feat_df sabit sırada)
+    n = len(y)
+    idx_train_end = int(0.70 * n)
+    idx_val_end = int(0.85 * n)
+
+    idx_train = np.arange(0, idx_train_end)
+    idx_val = np.arange(idx_train_end, idx_val_end)
+    idx_test = np.arange(idx_val_end, n)
 
     X_train, y_train = X[idx_train], y[idx_train]
     X_val, y_val = X[idx_val], y[idx_val]
