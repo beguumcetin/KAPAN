@@ -80,14 +80,14 @@ def _batch_velocity_and_temporal(feat_df: pd.DataFrame) -> dict[str, np.ndarray]
     """
     Velocity ve temporal özellikler — vectorized pandas operations.
     """
-    feat_df = feat_df.sort_values("_ts_epoch").reset_index(drop=True)
-    ts = feat_df["_ts_epoch"].values.astype(np.int64)
-    n = len(feat_df)
+    sorted_df = feat_df.sort_values("_ts_epoch").reset_index(drop=True)
+    ts = sorted_df["_ts_epoch"].values.astype(np.int64)
+    n = len(sorted_df)
 
     # tx_velocity_1h/24h: sender'ın zaman penceresindeki işlem sayısı
     # Basitleştirilmiş: tüm işlem sayısı (normalize)
-    tx_count_1h = feat_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 10.0
-    tx_count_24h = feat_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 50.0
+    tx_count_1h = sorted_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 10.0
+    tx_count_24h = sorted_df.groupby("sender_iban")["_ts_epoch"].transform("count").astype(float).values / 50.0
 
     # Clip normalize edilmiş değerler
     tx_count_1h = np.clip(tx_count_1h, 0.0, 1.0)
@@ -101,7 +101,7 @@ def _batch_velocity_and_temporal(feat_df: pd.DataFrame) -> dict[str, np.ndarray]
         avg = diffs.mean() if len(diffs) > 0 else 0.0
         return [avg] * len(group)
 
-    avg_incoming_interval = feat_df.groupby("receiver_iban")["_ts_epoch"].transform(
+    avg_incoming_interval = sorted_df.groupby("receiver_iban")["_ts_epoch"].transform(
         lambda x: pd.Series([x.diff().mean() if len(x) > 1 else 0.0] * len(x), index=x.index)
     ).values.astype(float)
     avg_incoming_interval = np.nan_to_num(avg_incoming_interval, 0.0)
@@ -110,13 +110,13 @@ def _batch_velocity_and_temporal(feat_df: pd.DataFrame) -> dict[str, np.ndarray]
     burst_score = np.clip(tx_count_1h / 5.0, 0.0, 1.0)
 
     # amount_vs_baseline_ratio: işlem tutarı / sender ortalaması
-    sender_mean = feat_df.groupby("sender_iban")["amount"].transform("mean")
-    amount_vs_baseline = np.clip((feat_df["amount"].values / sender_mean.values.clip(min=1.0)), 0.0, 10.0)
+    sender_mean = sorted_df.groupby("sender_iban")["amount"].transform("mean")
+    amount_vs_baseline = np.clip((sorted_df["amount"].values / sender_mean.values.clip(min=1.0)), 0.0, 10.0)
 
     # new_counterparty_ratio: ilk kez işlem yapılan karşı taraf mı?
     new_counterparty = np.zeros(n, dtype=float)
     seen = {}
-    for i, row in feat_df.iterrows():
+    for i, row in sorted_df.iterrows():
         sender, receiver = row["sender_iban"], row["receiver_iban"]
         key = (sender, receiver)
         if key not in seen:
@@ -310,16 +310,11 @@ def build_feature_matrix(
     feat_df["station_score"] = _batch_station_score(feat_df)
 
     # ── 6. Velocity ve temporal özellikler → batch modda dinamik hesaplanan ──
+    sorted_idx = feat_df.sort_values("_ts_epoch").index
     temporal_feats = _batch_velocity_and_temporal(feat_df)
-    feat_df["tx_velocity_1h"]        = temporal_feats["tx_velocity_1h"]
-    feat_df["tx_velocity_24h"]       = temporal_feats["tx_velocity_24h"]
-    feat_df["avg_incoming_interval"] = temporal_feats["avg_incoming_interval"]
-    feat_df["burst_score"]           = temporal_feats["burst_score"]
-    feat_df["amount_vs_baseline_ratio"] = temporal_feats["amount_vs_baseline_ratio"]
-    feat_df["new_counterparty_ratio"]   = temporal_feats["new_counterparty_ratio"]
-    feat_df["sender_historical_risk"]   = temporal_feats["sender_historical_risk"]
-    feat_df["receiver_historical_risk"] = temporal_feats["receiver_historical_risk"]
-    feat_df["counterparty_alert_count"] = temporal_feats["counterparty_alert_count"]
+    for key, arr in temporal_feats.items():
+        # sorted_df'de hesaplanan features'ı orijinal feat_df indeksine align et
+        feat_df[key] = pd.Series(arr, index=sorted_idx).reindex(feat_df.index).fillna(0.0)
 
     # ── 7. Sütunları GRAPH_FEATURE_NAMES sırasıyla al ────────────────────
     X = feat_df[GRAPH_FEATURE_NAMES].values.astype(np.float32)
