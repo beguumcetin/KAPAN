@@ -4,13 +4,27 @@ Teknofest Finansal Teknolojiler Yarışması — AML Karar Destek Sistemi
 
 ## Proje Özeti
 
-KAPAN, gerçek zamanlı işlem akışları üzerinde **30+ özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak şüpheli işlemleri tespit eden ve **KPN (Kara Para Nitelendirme) tipologilerine** göre sınıflandıran bir AML karar destek sistemidir.
+KAPAN, gerçek zamanlı işlem akışları üzerinde **25 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak şüpheli işlemleri tespit eden ve **KPN (Kara Para Nitelendirme) tipologilerine** göre sınıflandıran bir AML karar destek sistemidir.
+
+## Model Metrikleri
+
+| Metrik | Train | Validation | Test |
+|--------|-------|------------|------|
+| **Precision (şüpheli)** | — | 0.52 | — |
+| **Recall (şüpheli)** | — | 0.62 | — |
+| **ROC-AUC** | — | 0.9187 | — |
+| **Avg Precision (CV)** | 0.6058 | 0.6674 | — |
+| **N örnekler** | 69,370 | 14,865 | 14,866 |
+
+**Özellik sayısı:** 25 (veri sızıntısı kaldırılmış)
+**Eğitim**: XGBoost GridSearchCV (5-fold) + SMOTE
+**Temporal split**: %70 train, %15 val, %15 test
 
 ## Mimari
 
 ```
-Kullanıcı → FastAPI Backend → PostgreSQL (kalıcı veri)
-                           → Redis    (24h kayan pencere)
+Kullanıcı → FastAPI Backend → SQLite (local dev)
+                           → Redis    (24h kayan pencere, fallback: in-process)
                            → XGBoost  (risk skoru)
                            → SHAP     (açıklama)
                            → NetworkX (graf topoloji)
@@ -92,6 +106,17 @@ python -m model.evaluate --data simulation/data/transactions.csv
 # Grafikler: model/artifacts/plots/
 ```
 
+### Test & Doğrulama
+
+```bash
+# Backend testleri
+cd backend
+pytest tests/ -v
+
+# Demo senaryosu çalıştır
+PYTHONPATH=backend python ../simulation/scenarios/demo_scenario.py
+```
+
 ## API Endpoint Listesi
 
 ### İşlemler
@@ -143,6 +168,14 @@ python -m model.evaluate --data simulation/data/transactions.csv
 | KPN-08 | Transit hub (yüksek ağ merkeziliği)               |
 | KPN-09 | Smurfing (çok sayıda küçük işlem)                 |
 | KPN-10 | Yuvarlak tutar serisi                             |
+
+## Bilinen Sınırlamalar
+
+- **Sentetik veri**: Demo ve eğitim simulation/ verisinde yapılmıştır — gerçek işlem topolojisini tam temsil etmeyebilir.
+- **Eğitim/serving eşitliği**: train.py batch işlem, aml_engine per-transaction — T2.3 kısmi çözüldü; tam eşitlik için train.py refactor gerekir.
+- **KPN-106, 107 edge cases**: Baseline yoksa trigger olmayan ve alert counting rules— birim testleri eklenmedi.
+- **24 saatlik kayan pencere**: Canlı sistem üzerinde gerçek-zamanlı perfor sınır = çok yüksek işlem yükü altında latency artabilir.
+- **IBAN maskesi yok**: Log'larda IBAN gösterilir — KVKK uyumlu üretim deployment'ında maskeleme eklemek gerekir.
 
 ## Proje Yapısı
 
