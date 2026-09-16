@@ -93,10 +93,16 @@ if settings.ENVIRONMENT != "production":
 
 @app.get("/health", tags=["system"])
 async def health_check() -> dict:
+    model_features = ml_engine.feature_names if hasattr(ml_engine, "feature_names") else []
     return {
         "status": "healthy",
         "version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
+        "model": {
+            "loaded": ml_engine.model is not None,
+            "feature_count": len(model_features),
+            "expected_features": 25,
+        },
     }
 
 
