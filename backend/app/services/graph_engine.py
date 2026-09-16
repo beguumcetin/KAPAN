@@ -55,9 +55,6 @@ GRAPH_FEATURE_NAMES: list[str] = [
     "fan_in_score", "fan_out_score", "star_topology_score", "station_score",
     "log_amount", "structuring_score", "round_amount_flag",
     "amount_normalized", "channel_encoded", "cross_bank_flag",
-    "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
-    "amount_vs_baseline_ratio", "new_counterparty_ratio",
-    "sender_historical_risk", "receiver_historical_risk", "counterparty_alert_count",
 ]
 
 # Kural motorunun okuduğu ama modele girmeyen özellikler.
