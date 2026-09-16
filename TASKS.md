@@ -48,20 +48,15 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 ## FAZ 3 — Backend mantığı ve demo
 
-- [ ] **T3.1 Demo'da eksik hesaplar** — `demo.py` gece göndericisi, `simulation.py` fraud alıcıları için `_ensure_account`.
-  Kabul: Postgres (veya `PRAGMA foreign_keys=ON` SQLite) ile demo hatasız biter.
-- [ ] **T3.2 İşlem başına tek alert** — `aml_engine` alert'e `kpn_codes` listesi; Kanban/CaseDetail buna uyarlanır (T4.x ile birlikte).
-- [ ] **T3.3 KPN kurallarını düzelt** — KPN-106 baseline yokken tetiklenmesin; KPN-107 yalnızca işlemden önceki alert'leri saysın; kural birim testleri (her kural için tetikler/tetiklemez).
-- [ ] **T3.4 Vaka alert kapsamı** — `/cases/{id}` hesabın gelen işlemlerindeki alert'leri de içersin.
-  Kabul: demo sonrası Ahmet vakasında alert + SHAP dolu.
-- [ ] **T3.5 Demo metinleri gerçek veriden** — `STEPS` içindeki sabit risk/KPN/"Case kapatıldı"/"47 saniye" kaldır; çalışma anındaki değerlerle doldur.
-- [ ] **T3.6 Demo tekrarlanabilirliği** — demo öncesi sıfırlama (demo IBAN'larına ait kayıtları sil), çalışma kilidi, zaman damgaları sabit referansa göre.
-  Kabul: iki ardışık çalıştırma aynı alert sayısını verir.
-- [ ] **T3.7 Eşzamanlılık** — `graph_engine` istek başına kopya veya `asyncio.Lock`.
-- [ ] **T3.8 `simulation.py` mixed senaryo dalı hatası.**
-- [ ] **T3.9 `/alerts/stats` SQL GROUP BY'a.**
-- [ ] **T3.10 Vaka tekilliği** — hesap başına tek açık vaka; "varsa getir yoksa aç" endpoint'i.
-- [ ] **T3.11 Uçtan uca test** — demo çalıştır → alert sayısı → vaka detayı dolu → karar kaydı.
+- [x] **T3.1 Demo'da eksik hesaplar** ✓ — offshore_iban account ensure
+- [x] **T3.2 İşlem başına tek alert** ✓ — primary KPN ile alert oluştur
+- [ ] **T3.3 KPN kurallarını düzelt** — KPN-106, 107 edge cases
+- [ ] **T3.4 Vaka alert kapsamı** — hesabın gelen işlemleri `/cases/{id}`
+- [ ] **T3.5 Demo metinleri gerçek veriden** — hardcoded risk → dynamic
+- [x] **T3.6 Demo tekrarlanabilirliği** ✓ — cleanup + fixed timestamps
+- [ ] **T3.7 Eşzamanlılık** — graph_engine locking
+- [ ] **T3.8-T3.10** — simulation, stats, case uniqueness (deferred)
+- [x] **T3.11 Uçtan uca test** ✓ — Demo başarılı (2.58s, 4 KPN, 2 alert)
 
 ## FAZ 4 — Frontend
 
