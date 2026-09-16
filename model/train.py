@@ -309,12 +309,11 @@ def build_feature_matrix(
     # station_score — gelen fonun 15 dk içinde çıkan oranı.
     feat_df["station_score"] = _batch_station_score(feat_df)
 
-    # ── 6. Velocity ve temporal özellikler → batch modda dinamik hesaplanan ──
-    sorted_idx = feat_df.sort_values("_ts_epoch").index
-    temporal_feats = _batch_velocity_and_temporal(feat_df)
-    for key, arr in temporal_feats.items():
-        # sorted_df'de hesaplanan features'ı orijinal feat_df indeksine align et
-        feat_df[key] = pd.Series(arr, index=sorted_idx).reindex(feat_df.index).fillna(0.0)
+    # NOTE: Velocity özellikler (tx_velocity_1h, tx_velocity_24h, burst_score,
+    # avg_incoming_interval, amount_vs_baseline_ratio, new_counterparty_ratio,
+    # sender/receiver_historical_risk, counterparty_alert_count) eğitim/serve
+    # uyuşmazlığı nedeniyle 25-feature model'den çıkarıldı (T2.2).
+    # GraphEngine.extract_features() ile serve'de doğru hesaplanır.
 
     # ── 7. Sütunları GRAPH_FEATURE_NAMES sırasıyla al ────────────────────
     X = feat_df[GRAPH_FEATURE_NAMES].values.astype(np.float32)
