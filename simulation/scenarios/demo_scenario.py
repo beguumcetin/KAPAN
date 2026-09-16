@@ -106,9 +106,15 @@ async def run() -> None:
     print()
 
     t0 = time.perf_counter()
-    now = datetime.utcnow()
+    now = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)  # Fixed reference time
 
     async with AsyncSessionLocal() as session:
+        # ── Demo verileri temizle (tekrarlanabilirlik) ────────────────────────
+        from sqlalchemy import delete
+        all_ibans = [AHMET_IBAN, RECIPIENT_IBAN] + MULE_IBANS + ["TR110062000000000000000099"]
+        await session.execute(delete(Transaction).where(Transaction.sender_iban.in_(all_ibans)))
+        await session.execute(delete(Transaction).where(Transaction.receiver_iban.in_(all_ibans)))
+        await session.commit()
 
         # ── ADIM 1 ────────────────────────────────────────────────────────────
         _step(1, "Normal Hesap Geçmişi")
