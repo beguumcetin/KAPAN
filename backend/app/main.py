@@ -79,6 +79,10 @@ if settings.ENVIRONMENT != "production":
 
     @app.websocket("/ws/demo")
     async def websocket_demo(websocket: WebSocket) -> None:
+        origin = websocket.headers.get("origin", "")
+        if origin and origin not in settings.ALLOWED_ORIGINS:
+            await websocket.close(code=1008, reason="Origin not allowed")
+            return
         await demo_manager.connect(websocket)
         try:
             while True:

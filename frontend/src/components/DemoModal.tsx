@@ -171,7 +171,7 @@ export default function DemoModal({ onClose }: DemoModalProps) {
     setDetectionMs(null);
     startedRef.current = false;
 
-    const wsUrl = `ws://${window.location.hostname}:8000/ws/demo`;
+    const wsUrl = `ws://${window.location.host}/ws/demo`;
     console.log("[DemoModal] WS bağlanıyor:", wsUrl);
 
     try {
