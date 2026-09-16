@@ -130,22 +130,23 @@ class AMLEngine:
         # 9. Update sender account risk (EMA)
         await self._update_account_risk(tx.sender_iban, risk_score, db)
 
-        # 10. Create alerts
+        # 10. Create single alert per transaction (primary KPN only)
         alert_ids: list[uuid.UUID] = []
         if risk_score >= settings.MODEL_THRESHOLD and triggered_rules:
-            for rule in triggered_rules:
-                alert = Alert(
-                    transaction_id=tx.id,
-                    kpn_code=rule.code,
-                    kpn_description=rule.description,
-                    severity=_severity(risk_score),
-                    shap_values=shap_values,
-                    explanation=explanation,
-                    status=AlertStatus.OPEN,
-                )
-                db.add(alert)
-                await db.flush()
-                alert_ids.append(alert.id)
+            # Use first triggered rule as primary
+            primary_rule = triggered_rules[0]
+            alert = Alert(
+                transaction_id=tx.id,
+                kpn_code=primary_rule.code,
+                kpn_description=primary_rule.description,
+                severity=_severity(risk_score),
+                shap_values=shap_values,
+                explanation=explanation,
+                status=AlertStatus.OPEN,
+            )
+            db.add(alert)
+            await db.flush()
+            alert_ids.append(alert.id)
 
         logger.info(
             "tx=%s score=%.3f label=%s kpn=%s alerts=%d",

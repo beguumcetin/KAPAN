@@ -156,8 +156,10 @@ async def run() -> None:
 
         # ── ADIM 4 ────────────────────────────────────────────────────────────
         _step(4, "Gece 03:12 — Offshore Büyük Transfer (KPN-101)")
+        offshore_iban = "TR110062000000000000000099"
+        await _ensure_account(session, offshore_iban)
         night_tx = Transaction(
-            sender_iban="TR110062000000000000000099",
+            sender_iban=offshore_iban,
             receiver_iban=AHMET_IBAN,
             amount=142_500.0, currency="TRY",
             channel=TransactionChannel.EFT,
