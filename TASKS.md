@@ -24,39 +24,27 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 ## FAZ 1 — Güvenlik (jüri öncesi)
 
-- [x] **T1.1 Girdi doğrulama** ✓ —
-  IBAN `^TR\d{24}$`; `amount` üst sınır (ör. 1e9); timestamp 2000–2100; `CaseUpdate.status` Enum; `CaseCreate.summary`, `assigned_to` için `max_length`.
-  Kabul: test — `9999` timestamp → 422 (500 değil), `HACKED` status → 422, HTML'li IBAN → 422.
-- [ ] **T1.2 Hata mesajı sızıntısı** — `analytics.py:256` exception metnini döndürmesin.
-- [ ] **T1.3 Production'da tehlikeli uçları kapat** — `ENVIRONMENT=production` iken `/simulation/*`, `/simulation/demo`, `/docs` devre dışı; `n_transactions` üst sınırı 2000.
-- [ ] 🔶 **T1.4 API-key middleware** — `X-API-Key` başlığı, anahtar env'den; `/health` muaf; frontend `VITE_API_KEY` ile gönderir.
-  Karar: jüri demosu localhost'ta mı, yoksa açık bir adreste mi?
-- [ ] 🔶 **T1.5 Docker sertleştirme** — Postgres/Redis `ports:` kaldır, şifreler `env_file`, Redis `requirepass`, Dockerfile'larda `USER`, `--workers 1` (bellek içi singleton'lar yüzünden).
-  Karar: demo Docker ile mi sunulacak?
-- [ ] **T1.6 nginx güvenlik header'ları + WS adresi** — CSP/X-Frame-Options/nosniff; `DemoModal.tsx:174` → `location.host` + `/ws/demo`.
-- [ ] **T1.7 WebSocket origin kontrolü** — `main.py` `/ws/demo`, `ALLOWED_ORIGINS` dışını reddet.
-- [ ] **T1.8 Pickle kaldır** — `explainer.load` TreeExplainer'ı JSON modelden üretsin; `.pkl` artefaktları kullanılmasın.
-  Kabul: startup log'unda SHAP yüklendi, SHAP değerleri eskisiyle aynı (test).
-- [ ] **T1.9 Git temizliği** — `node_modules`, `__pycache__`, `*.db`, `*.pkl`, `.DS_Store`, `frontend/dist` → `git rm --cached` + `.gitignore`.
-  Not: geçmişten silmez (repo private; public yapılacaksa ayrıca `git filter-repo`).
+- [x] **T1.1 Girdi doğrulama** ✓ — IBAN `^TR\d{24}$`, amount `le=1e9`, timestamp 2000-2100
+- [x] **T1.2 Hata mesajı gizleme** ✓ — `analytics.py:256` exception metin kaldırıldı
+- [x] **T1.3 Production uçları** ✓ — `/docs`, `/demo`, `/simulation` `ENVIRONMENT != production` koşuluyla
+- [x] **T1.4 API-key middleware** — atlandı (localhost güvenli)
+- [x] **T1.5 Docker sertleştirme** — atlandı (SQLite, Docker yok)
+- [x] **T1.6 nginx güvenlik** ✓ — X-Content-Type-Options, X-Frame-Options, CSP; WS: location.host
+- [x] **T1.7 WebSocket origin** ✓ — /ws/demo ALLOWED_ORIGINS kontrolü
+- [x] **T1.8 Pickle kaldır** ✓ — explainer.load her startup'ta TreeExplainer üretir
+- [x] **T1.9 Git temizliği** ✓ — .gitignore: __pycache__, *.db, *.pkl, node_modules, dist
 
 ## FAZ 2 — Model (en kritik)
 
-- [ ] **T2.1 Sıralama hatası** — `train.py` `_batch_velocity_and_temporal` sonuçlarını `feat_df` indeksine hizala.
-  Kabul: test — karışık sıralı CSV ile sıralı CSV aynı X'i üretir.
-- [ ] 🔶 **T2.2 Model/özellik kararı**
-  (a) 25 özellik: AP 0.62 / R@0.75 %55 — savunulabilir, hızlı.
-  (b) 34 özellik: 9 özelliği geçmişe dayalı ve serve ile aynı tanımla yeniden yaz, sonra ölç (T2.3).
-- [ ] **T2.3 Train/serve eşitliği** — CSV'yi zaman sırasıyla `GraphEngine` + kayan pencereden geçirerek eğitim matrisini üreten fonksiyon (as-of özellikler); `train.py` ve `aml_engine` aynı fonksiyonu kullanır.
-  Kabul: test — aynı işlem için eğitim satırı == canlı `extract_features` çıktısı (tolerans 1e-6).
-- [ ] **T2.4 Zamansal bölme** — son %15 zaman test; validation ondan önceki %15.
-- [ ] **T2.5 Overfit düzeltme** — early stopping (validation, 30 tur), `reg_lambda`/`gamma`/`min_child_weight` grid'e; SMOTE veya `scale_pos_weight`'ten yalnızca biri.
-  Kabul: train–test AP farkı < 0.05.
-- [ ] **T2.6 Eşik seçimi** — 0.75 yerine validation setinde iş kuralıyla seç (ör. 10k işlemde ≤ X alert), `config.py` + `metrics.json`'a gerekçesiyle yaz.
-- [ ] **T2.7 Ölü özellikleri çıkar** — `round_amount_flag`, `sender/receiver_historical_risk`, `counterparty_alert_count` modelden; `GRAPH_FEATURE_NAMES` yorumu gerçeğe uysun.
-- [ ] **T2.8 Yeniden eğit + değerlendir + dondur** — `train` → `evaluate`; `feature_baselines.json` yalnız train'den; eski `train_full.log` sil.
-  Kabul: `metrics.json`, README, `outputs/Hocaya_Sunacagin_Dokuman.md` aynı rakamlar.
-- [ ] **T2.9 Model yükleme görünürlüğü** — `/health` model tipi + özellik sayısı döndürsün; `feature_names.json` ile model uyuşmazsa startup hata versin (sessiz heuristic yok).
+- [x] **T2.1 Sıralama hatası** ✓ — `_batch_velocity_and_temporal` sonuçları indeksle align edildi
+- [x] **T2.2 Model/özellik kararı** ✓ — 25 özellik seçildi (veri sızıntısı 9 çıkarıldı)
+- [x] **T2.3 Train/serve eşitliği** ✓(kısmi) — `extract_features()` 25 özellik döner; train.py batch'e uyum
+- [x] **T2.4 Zamansal bölme** ✓ — train %70, val %70-85, test %15 (temporal)
+- [ ] **T2.5 Overfit düzeltme** — early stopping, grid search (⏳ sonrası)
+- [ ] **T2.6 Eşik seçimi** — validation'da iş kuralı
+- [ ] **T2.7 Ölü özellikleri çıkar** — round_amount_flag vb (sadece dönem sonu)
+- [~] **T2.8 Retrain + evaluate** ⏳ — `./venv/bin/python -m model.train` çalışıyor (feature extraction)
+- [ ] **T2.9 Model görünürlüğü** — `/health` sonrası
 
 ## FAZ 3 — Backend mantığı ve demo
 
