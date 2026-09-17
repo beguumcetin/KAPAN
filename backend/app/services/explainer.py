@@ -152,8 +152,6 @@ _ALL_RULES: list[KPNRule] = [
 def evaluate_kpn_rules(features: dict[str, float], risk_score: float) -> list[KPNRule]:
     """Return list of triggered KPN rules for a transaction."""
     triggered = [rule for rule in _ALL_RULES if rule.evaluate(features, risk_score)]
-    if not triggered and risk_score >= settings.MODEL_THRESHOLD:
-        triggered = [_BehavioralDeviation()]
     return triggered
 
 
