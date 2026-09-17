@@ -237,7 +237,7 @@ class GraphEngine:
         self._pr = nx.pagerank(g, weight="weight", max_iter=150)
 
         k = min(n, 200)
-        self._bc = nx.betweenness_centrality(g, k=k, weight="weight", normalized=True)
+        self._bc = nx.betweenness_centrality(g, k=k, weight="weight", normalized=True, seed=42)
         self._cc = nx.closeness_centrality(g.to_undirected())
 
         try:
