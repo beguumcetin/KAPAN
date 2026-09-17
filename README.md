@@ -10,11 +10,12 @@ KAPAN, gerçek zamanlı işlem akışları üzerinde **25 özellik çıkarımı*
 
 | Metrik | Train | Validation | Test |
 |--------|-------|------------|------|
-| **Precision (şüpheli)** | — | 0.52 | — |
-| **Recall (şüpheli)** | — | 0.62 | — |
-| **ROC-AUC** | — | 0.9187 | — |
-| **Avg Precision (CV)** | 0.6058 | 0.6674 | — |
+| **Precision (eşik 0.75)** | — | — | 1.0000 |
+| **Recall (eşik 0.75)** | — | — | 0.5116 |
+| **ROC-AUC** | — | — | 0.9061 |
+| **Avg Precision** | 0.6058 | — | 0.5766 |
 | **N örnekler** | 69,370 | 14,865 | 14,866 |
+| **Pozitif oranı** | 2.11% | 2.27% | 2.02% |
 
 **Özellik sayısı:** 25 (veri sızıntısı kaldırılmış)
 **Eğitim**: XGBoost GridSearchCV (5-fold) + SMOTE

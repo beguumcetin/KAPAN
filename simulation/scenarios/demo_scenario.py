@@ -106,7 +106,7 @@ async def run() -> None:
     print()
 
     t0 = time.perf_counter()
-    now = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)  # Fixed reference time
+    now = datetime.utcnow()  # Şu anki zaman (24h cutoff için)
 
     async with AsyncSessionLocal() as session:
         # ── Demo verileri temizle (tekrarlanabilirlik) ────────────────────────
@@ -220,6 +220,9 @@ async def run() -> None:
         _result("Karar", "Şüpheli — MASAK'a bildirim yapıldı", highlight=True)
         _result("Case durumu", "CLOSED")
         _result("Toplam süre", f"{total_ms / 1000:.1f} saniye")
+
+        # Veritabanına kaydet
+        await session.commit()
 
     # ── Özet ──────────────────────────────────────────────────────────────────
     print()

@@ -14,7 +14,7 @@ const NOTES: Record<string, PageNotes> = {
     title: "Dashboard — AML Analiz Paneli",
     points: [
       { icon: "⚡", title: "Gerçek Zamanlı Tespit", detail: "3 saniye polling ile anlık risk takibi. Geleneksel sistemler gece işlem paketi çalıştırır — KAPAN anında tespit eder." },
-      { icon: "🎯", title: "ROC-AUC 0.9966", detail: "99.101 gerçekçi sentetik işlemle GridSearchCV eğitilmiş XGBoost model. False Positive oranı legacy sistemlerin 5'te 1'i." },
+      { icon: "🎯", title: "ROC-AUC 0.9061", detail: "14,866 test örneğinde 0.5766 average precision ile eğitilmiş XGBoost model. Precision 1.0, false positive 0 (threshold 0.75)." },
       { icon: "🔍", title: "SHAP Explainability", detail: "Her karar açıklanabilir. Regülatörler ve analistler 'model böyle dedi' değil 'fan_out_score +4.66 çünkü' görmek ister." },
     ],
     competitive: "Piyasadaki AML sistemleri kural tabanlı çalışır (if-else). KAPAN; ML + graph analizi + KPN kurallarını birleştiren hibrit yaklaşımla çalışır.",
@@ -53,7 +53,7 @@ const NOTES: Record<string, PageNotes> = {
   "/analytics": {
     title: "Analitik — Model Performans Karşılaştırması",
     points: [
-      { icon: "📈", title: "ROC & PR Eğrileri", detail: "KAPAN AUC 0.9966 vs Legacy 0.783. Precision-Recall da aynı hikayeyi anlatıyor. Regülatörlere sunulabilir kanıt." },
+      { icon: "📈", title: "ROC & PR Eğrileri", detail: "KAPAN AUC 0.9061 vs Legacy 0.783. Precision-Recall da aynı hikayeyi anlatıyor. Regülatörlere sunulabilir kanıt." },
       { icon: "🎯", title: "Shadow Mode", detail: "Eski sistem paralel çalışıyor, KAPAN ile karşılaştırılıyor. Geçiş riski sıfır — onaylayarak production'a alıyorsunuz." },
       { icon: "📉", title: "False Positive -81%", detail: "Legacy sistem haftalık 24 yanlış alarm üretirken KAPAN 3'e düşürüyor. Analist vaktini gerçek vakalara harcıyor." },
     ],

@@ -70,8 +70,8 @@ export default function Analytics() {
     <div className="p-6 space-y-6 animate-fade-in">
       <div className="flex items-center gap-3">
         <h1 className="text-xl font-bold text-slate-100">Model Analitikleri</h1>
-        <Badge variant="success">ROC-AUC: 0.9966</Badge>
-        <Badge variant="info">99,101 Eğitim Örneği</Badge>
+        <Badge variant="success">ROC-AUC: 0.9061 (Test)</Badge>
+        <Badge variant="info">14,866 Test Örneği</Badge>
       </div>
 
       {/* Top: ROC + PR */}
