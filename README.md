@@ -114,8 +114,9 @@ python -m model.evaluate --data simulation/data/transactions.csv
 cd backend
 pytest tests/ -v
 
-# Demo senaryosu çalıştır
-PYTHONPATH=backend python ../simulation/scenarios/demo_scenario.py
+# Jüri demosu: arayüzde kenar çubuğundaki demo butonu
+# (veya doğrudan: curl -X POST http://localhost:8000/api/v1/simulation/demo)
+# Adımlar /ws/demo WebSocket'i üzerinden yayınlanır; ENVIRONMENT=production'da kapalıdır.
 ```
 
 ## API Endpoint Listesi
