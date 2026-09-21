@@ -12,6 +12,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import settings
 from app.core.database import create_all_tables
 from app.services.sliding_window import sliding_window
+from app.services.graph_engine import GRAPH_FEATURE_NAMES
 from app.services.ml_engine import ml_engine
 from app.services.explainer import explainer
 from app.services.demo_manager import demo_manager
@@ -109,7 +110,7 @@ async def health_check() -> dict:
         "model": {
             "loaded": ml_engine.model is not None,
             "feature_count": len(model_features),
-            "expected_features": 25,
+            "expected_features": len(GRAPH_FEATURE_NAMES),
             # Booleans only — paths stay in the startup log, not in responses.
             "artifact_found": Path(settings.MODEL_PATH).is_file(),
             "metrics_found": Path(settings.MODEL_METRICS_PATH).is_file(),

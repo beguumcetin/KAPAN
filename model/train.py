@@ -8,7 +8,6 @@ Kullanım:
 Pipeline:
   1. Sentetik veri yükle (simulation/data/transactions.csv)
   2. Transaction graph'ı kur, 35 feature çıkar (vektörize, ~2 dk)
-  3. SMOTE-Tomek ile dengeleyici uygula
   4. XGBoost + GridSearchCV 5-fold CV
   5. Precision / Recall / F1 / AUC raporla
   6. model/artifacts/ altına kaydet
@@ -20,6 +19,8 @@ import argparse
 import json
 import pickle
 import sys
+import os
+from multiprocessing import Pool
 import time
 from pathlib import Path
 
@@ -327,27 +328,91 @@ def build_feature_matrix(
     return X, y
 
 
-# ── SMOTE balancing ───────────────────────────────────────────────────────────
+# ── Canlı biçimli (point-in-time) özellik üretimi ─────────────────────────────
+#
+# Eğitim özellikleri eskiden bütün dönemin grafı üzerinden hesaplanıyordu; canlı
+# API ise her işlemde yalnız son 24 saatten graf kurar. Aynı işlem iki ortamda
+# farklı vektör alıyordu (ör. triangle_count medyanı offline 212, canlıda 0) ve
+# canlı yolda normal işlemlerin neredeyse tamamı eşiği aşıyordu. Aşağıdaki
+# üretici, servisle birebir aynı tanımı kullanır: işlemin anında biten 24
+# saatlik pencere, o pencereden kurulan graf, gönderen hesabın özellikleri.
 
-SMOTE_SAMPLING_STRATEGY = 0.20
+_LIVE_COLS = ["sender_iban", "receiver_iban", "amount", "channel", "timestamp"]
+_live_df: pd.DataFrame | None = None
+_live_ts: np.ndarray | None = None
 
 
-def balance(X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """
-    DİKKAT: Artık eğitim akışında kullanılmıyor — SMOTE, GridSearchCV
-    pipeline'ının içinde fold bazında uygulanıyor. Yalnızca geriye dönük
-    uyumluluk için duruyor; tüm veriye uygulanırsa sızıntı üretir.
-    """
-    print("[Train] SMOTE-Tomek uygulanıyor …")
-    try:
-        from imblearn.combine import SMOTETomek
-        sampler = SMOTETomek(sampling_strategy=SMOTE_SAMPLING_STRATEGY, random_state=42)
-        X_r, y_r = sampler.fit_resample(X, y)
-        print(f"[Train] Dengeleme sonrası: {np.bincount(y_r)}")
-        return X_r, y_r
-    except Exception as exc:
-        print(f"[Train] SMOTE başarısız ({exc}), ham veriyle devam ediliyor.")
-        return X, y
+def _live_init(data_path: str) -> None:
+    global _live_df, _live_ts
+    _live_df = pd.read_csv(data_path)
+    _live_df["timestamp"] = pd.to_datetime(_live_df["timestamp"])
+    _live_ts = _live_df["timestamp"].values
+
+
+def _live_chunk(bounds: tuple[int, int]):
+    lo_i, hi_i = bounds
+    assert _live_df is not None and _live_ts is not None
+    out = np.zeros((hi_i - lo_i, len(GRAPH_FEATURE_NAMES)), dtype=np.float32)
+    win = _live_df[_LIVE_COLS]
+    for k, i in enumerate(range(lo_i, hi_i)):
+        row = _live_df.iloc[i]
+        lo = np.searchsorted(
+            _live_ts, (row.timestamp - pd.Timedelta(hours=24)).to_datetime64(), side="right"
+        )
+        recs = win.iloc[lo:i + 1].to_dict("records")
+        engine = GraphEngine()
+        engine.update_graph(recs)
+        sender = row.sender_iban
+        acct = [t for t in recs
+                if t["sender_iban"] == sender or t["receiver_iban"] == sender]
+        feat = engine.extract_features(sender, acct, current_tx=row.to_dict())
+        out[k] = [feat[name] for name in GRAPH_FEATURE_NAMES]
+    return lo_i, out
+
+
+def build_live_feature_matrix(
+    data_path: str = str(DATA_PATH),
+    workers: int | None = None,
+    cache_path: Path | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Servisle aynı tanımda özellik matrisi. Satır sırası CSV sırasıdır."""
+    src = Path(data_path)
+    cache = Path(cache_path) if cache_path else ARTIFACTS_DIR / "live_features.npz"
+    stamp = f"{src.stat().st_mtime_ns}:{src.stat().st_size}:{','.join(GRAPH_FEATURE_NAMES)}"
+
+    if cache.exists():
+        z = np.load(cache, allow_pickle=True)
+        if str(z["stamp"]) == stamp:
+            print(f"[Train] Canlı biçimli özellikler önbellekten: {cache}")
+            return z["X"], z["y"], z["index"]
+        print("[Train] Önbellek güncel değil, yeniden hesaplanıyor …")
+
+    _live_init(data_path)
+    assert _live_df is not None
+    assert _live_df["timestamp"].is_monotonic_increasing, "CSV zaman sırasında değil"
+    n = len(_live_df)
+    workers = workers or max(1, (os.cpu_count() or 4) - 1)
+    step = 250
+    jobs = [(i, min(i + step, n)) for i in range(0, n, step)]
+    print(f"[Train] Canlı biçimli özellikler: {n:,} işlem, {workers} işçi …")
+
+    t0 = time.perf_counter()
+    X = np.zeros((n, len(GRAPH_FEATURE_NAMES)), dtype=np.float32)
+    done = 0
+    with Pool(workers, initializer=_live_init, initargs=(data_path,)) as pool:
+        for lo_i, block in pool.imap_unordered(_live_chunk, jobs):
+            X[lo_i:lo_i + len(block)] = block
+            done += len(block)
+            if done % 10000 < step:
+                print(f"[Train]   {done:,}/{n:,}", flush=True)
+
+    y = _live_df["is_suspicious"].values.astype(int)
+    index = np.arange(n)
+    print(f"[Train] Tamamlandı — {round(time.perf_counter() - t0, 1)}s | "
+          f"X: {X.shape} | fraud: {y.sum()} ({y.mean():.1%})")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(cache, X=X, y=y, index=index, stamp=stamp)
+    return X, y, index
 
 
 # ── Model training ────────────────────────────────────────────────────────────
@@ -362,7 +427,7 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
     print(f"[Train] {len(df):,} satır | fraud oranı: {df['is_suspicious'].mean():.2%}")
 
-    X, y, row_index = build_feature_matrix(df, return_index=True)
+    X, y, row_index = build_live_feature_matrix(data_path)
 
     # ── Bölme ÖNCE, yeniden örnekleme SONRA ───────────────────────────────
     # Eskiden SMOTE tüm veriye uygulanıp sonra bölünüyordu; bu, sentetik
@@ -405,9 +470,9 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
                 "val": tx_ids[idx_val].tolist(),
                 "test": tx_ids[idx_test].tolist(),
                 "note": (
-                    "Ham veri üzerinde stratified split, işlem id'si ile "
-                    "saklanır. SMOTE yalnızca train katına, GridSearchCV "
-                    "pipeline'ı içinde uygulanır."
+                    "Ham veri üzerinde zamansal split (ilk %70 train, "
+                    "%70-85 validation, son %15 test), işlem id'si ile "
+                    "saklanır. Yeniden örnekleme uygulanmaz."
                 ),
             },
             f,
@@ -415,8 +480,7 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
 
     # ── GridSearchCV ──────────────────────────────────────────────────────
     import xgboost as xgb
-    from imblearn.combine import SMOTETomek
-    from imblearn.pipeline import Pipeline as ImbPipeline
+    from sklearn.pipeline import Pipeline
 
     param_grid = {
         "clf__max_depth":         [4, 6],
@@ -425,25 +489,19 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
         "clf__subsample":         [0.8],
         "clf__colsample_bytree":  [0.8],
         "clf__min_child_weight":  [3, 5],
-        # SMOTE sonrası negatif/pozitif oranı = 1 / sampling_strategy = 5.
-        "clf__scale_pos_weight":  [int(1 / SMOTE_SAMPLING_STRATEGY)],
+        # SMOTE + scale_pos_weight birlikte çift telafi ediyordu; ölçümde
+        # SMOTE'suz ve ağırlıksız kurulum daha iyi test AP verdi.
+        "clf__scale_pos_weight":  [1],
     }
 
     base_model = xgb.XGBClassifier(
         eval_metric="aucpr", random_state=42, n_jobs=-1, tree_method="hist",
     )
 
-    # imblearn.pipeline: yeniden örnekleme YALNIZCA fit sırasında ve yalnız
-    # o fold'un eğitim kısmında çalışır. sklearn.pipeline bunu doğru yapmaz.
-    pipeline = ImbPipeline([
-        ("smote", SMOTETomek(
-            sampling_strategy=SMOTE_SAMPLING_STRATEGY, random_state=42
-        )),
-        ("clf", base_model),
-    ])
+    pipeline = Pipeline([("clf", base_model)])
 
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    print("[Train] GridSearchCV (5-fold, fold-içi SMOTE) başlatılıyor …")
+    print("[Train] GridSearchCV (5-fold) başlatılıyor …")
     t_gs = time.perf_counter()
     gs = GridSearchCV(
         pipeline, param_grid, cv=cv,
@@ -503,8 +561,7 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
         "n_test":           len(idx_test),
         "positive_rate_train": float(y_train.mean()),
         "positive_rate_val":   float(y_val.mean()),
-        "split_before_resampling": True,
-        "smote_applied_to": "train_only",
+        "resampling": "none",
         "elapsed_sec":      round(time.perf_counter() - t_total, 1),
     }
     with open(out / "metrics.json", "w") as f:

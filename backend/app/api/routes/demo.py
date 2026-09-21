@@ -9,11 +9,15 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
+
 from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.services.sliding_window import sliding_window
 from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
 from app.services.aml_engine import aml_engine
@@ -154,6 +158,45 @@ async def _ensure_account(db: AsyncSession, iban: str) -> Account:
     return acct
 
 
+async def _seed_background_traffic() -> int:
+    """Senaryodan önce 24 saatlik pencereye normal banka trafiği yükler.
+
+    Model, içinde gerçek trafik olan 24 saatlik pencerelerle eğitildi. Demo boş
+    bir veritabanında başladığında pencerede yalnız senaryonun kendi 16 işlemi
+    oluyor; bu, modelin hiç görmediği bir dağılım üretip skorları anlamsız
+    kılıyordu. İşlemler yalnızca kayan pencereye yazılır, veritabanına değil:
+    amaç skorlamayı gerçekçi kılmak, analist ekranını doldurmak değil.
+    """
+    import csv
+
+    path = Path(settings.MODEL_PATH).parents[2] / "simulation" / "data" / "transactions.csv"
+    if not path.exists():
+        logger.warning("Demo: arka plan trafiği bulunamadı (%s)", path)
+        return 0
+
+    with open(path, newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["is_suspicious"] == "0"]
+
+    last = datetime.fromisoformat(rows[-1]["timestamp"])
+    shift = datetime.utcnow() - last
+    window_start = last - timedelta(hours=24)
+    seeded = 0
+    for r in rows:
+        ts = datetime.fromisoformat(r["timestamp"])
+        if ts <= window_start:
+            continue
+        await sliding_window.add_transaction({
+            "sender_iban": r["sender_iban"],
+            "receiver_iban": r["receiver_iban"],
+            "amount": float(r["amount"]),
+            "channel": r["channel"],
+            "timestamp": ts + shift,
+        })
+        seeded += 1
+    logger.info("Demo: %d arka plan işlemi kayan pencereye yüklendi", seeded)
+    return seeded
+
+
 async def _analyze(tx: Transaction, db: AsyncSession) -> dict:
     try:
         result = await aml_engine.analyze_transaction(tx, db)
@@ -194,7 +237,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     for iban in (*LAYER2_IBANS, *EXIT_IBANS):
         await _ensure_account(db, iban)
 
-    # Temiz geçmiş (3 ay) — veritabanına yazmıyoruz, sadece bilgi
+    await _seed_background_traffic()
     await asyncio.sleep(1.5)
 
     # ADIM 2 — Dolandırıcı ağı kuruluyor

@@ -4,21 +4,26 @@ Teknofest Finansal Teknolojiler Yarışması — AML Karar Destek Sistemi
 
 ## Proje Özeti
 
-KAPAN, gerçek zamanlı işlem akışları üzerinde **25 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak şüpheli işlemleri tespit eden ve **KPN (Kara Para Nitelendirme) tipologilerine** göre sınıflandıran bir AML karar destek sistemidir.
+KAPAN, gerçek zamanlı işlem akışları üzerinde **24 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak şüpheli işlemleri tespit eden ve **KPN (Kara Para Nitelendirme) tipologilerine** göre sınıflandıran bir AML karar destek sistemidir.
 
 ## Model Metrikleri
 
+Özellikler, canlı API ile **aynı** tanımla üretilir: işlemin anında biten 24 saatlik
+pencere, o pencereden kurulan graf. Aşağıdaki rakamlar bu yolla ölçülmüştür.
+
 | Metrik | Train | Validation | Test |
 |--------|-------|------------|------|
-| **Precision (eşik 0.75)** | — | — | 1.0000 |
-| **Recall (eşik 0.75)** | — | — | 0.5116 |
-| **ROC-AUC** | — | — | 0.9061 |
-| **Avg Precision** | 0.6058 | — | 0.5766 |
+| **Avg Precision** | — | 0.7923 | **0.7470** |
+| **ROC-AUC** | — | 0.9602 | 0.9529 |
+| **Precision (eşik 0.75)** | — | — | 0.946 |
+| **Recall (eşik 0.75)** | — | — | 0.528 |
 | **N örnekler** | 69,370 | 14,865 | 14,866 |
 | **Pozitif oranı** | 2.11% | 2.27% | 2.02% |
 
-**Özellik sayısı:** 25 (veri sızıntısı kaldırılmış)
-**Eğitim**: XGBoost GridSearchCV (5-fold) + SMOTE
+CV avg precision (5-fold): 0.8030
+
+**Özellik sayısı:** 24
+**Eğitim**: XGBoost GridSearchCV (5-fold), yeniden örnekleme yok (`scale_pos_weight=1`)
 **Temporal split**: %70 train, %15 val, %15 test
 
 ## Mimari
@@ -174,7 +179,7 @@ pytest tests/ -v
 ## Bilinen Sınırlamalar
 
 - **Sentetik veri**: Demo ve eğitim simulation/ verisinde yapılmıştır — gerçek işlem topolojisini tam temsil etmeyebilir.
-- **Eğitim/serving eşitliği**: train.py batch işlem, aml_engine per-transaction — T2.3 kısmi çözüldü; tam eşitlik için train.py refactor gerekir.
+- **Hesap havuzu kısayolu**: Sentetik üreticide normal işlemler sabit bir hesap havuzundan, şüpheli işlemler her senaryoda yeni hesaplardan geliyor; model ağırlıklı olarak bu ayrımı öğreniyor.
 - **KPN-106, 107 edge cases**: Baseline yoksa trigger olmayan ve alert counting rules— birim testleri eklenmedi.
 - **24 saatlik kayan pencere**: Canlı sistem üzerinde gerçek-zamanlı perfor sınır = çok yüksek işlem yükü altında latency artabilir.
 - **IBAN maskesi yok**: Log'larda IBAN gösterilir — KVKK uyumlu üretim deployment'ında maskeleme eklemek gerekir.

@@ -49,7 +49,10 @@ logger = logging.getLogger(__name__)
 GRAPH_FEATURE_NAMES: list[str] = [
     "degree_centrality", "betweenness_centrality", "closeness_centrality",
     "pagerank", "eigenvector_centrality",
-    "triangle_count", "clustering_coefficient", "community_id",
+    # community_id: Louvain'in keyfi etiket numarası, sıralı bir büyüklük değil;
+    # modele sayısal olarak verilince anlamsız eşikler öğreniliyordu. Hesaplanmaya
+    # devam ediyor (anlatı ve graf ekranı kullanıyor), modele girmiyor.
+    "triangle_count", "clustering_coefficient",
     "incoming_ratio", "outgoing_ratio", "net_flow", "max_single_tx_ratio",
     "night_tx_ratio", "weekend_ratio", "inter_tx_variance",
     "fan_in_score", "fan_out_score", "star_topology_score", "station_score",

@@ -68,12 +68,13 @@ KPN-999 (ML)           → Tetiklendi
 
 ---
 
-## 🎓 SINIRLAMA
+## 🎓 BİLİNEN SINIRLAMALAR VE GELECEK ÇALIŞMA
 
-1. Sentetik veri
-2. Train/serve T2.3 kısmi çözüldü
-3. IBAN maskesi yok (KVKK: production'da ekle)
-4. Threshold 0.75 fixed (validation set)
+Modelimiz sentetik veri üzerinde eğitildi ve bu verinin üretim biçiminden kaynaklanan bir kısayolu öğrendiği tespit edildi: normal işlemler sabit bir hesap havuzundan üretilirken, şüpheli işlemler her senaryoda yeni hesaplarla oluşturuluyor. Dolayısıyla model, işlem davranışından çok "bu hesap havuzun dışında mı" sinyalini kullanıyor; tek başına bu ayrım bile test kümesinde 0.52 ortalama kesinlik (AP) veriyor ve tipoloji bazlı yakalama oranları doğrudan bu orana bağlı kalıyor. Ayrıca eğitim özellikleri tüm dönemin grafı üzerinden, canlı sistem ise 24 saatlik pencere üzerinden hesaplandığı için aynı işlem iki ortamda farklı skor alıyor (AP 0.77'ye karşı 0.24). Bu nedenle çevrimdışı metriklerimizi üretim başarısının garantisi olarak sunmuyoruz.
+
+Gelecek çalışma olarak üç adım planlıyoruz: (1) eğitim ve canlı skorlamanın aynı, noktasal-zamanlı özellik üreticisini kullanması; (2) hesap havuzunun zaman içinde değişmesi, yani şüpheli ve normal hesapların aynı havuzdan gelmesi ve havuzun dönem boyunca yenilenmesi; (3) gönderen/alıcı simetrisi — özelliklerin yalnızca gönderen değil her iki taraf için de hesaplanması ve değerlendirmenin hesap-ayrık bir holdout kümesinde tekrarlanması.
+
+Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli) ve karar eşiği 0.75 sabit seçilmiş durumda.
 
 ---
 

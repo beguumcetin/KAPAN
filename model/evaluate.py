@@ -38,7 +38,7 @@ from sklearn.metrics import (
 )
 
 from app.services.graph_engine import GRAPH_FEATURE_NAMES
-from model.train import build_feature_matrix
+from model.train import build_live_feature_matrix
 
 ARTIFACTS_DIR = Path("model/artifacts")
 
@@ -87,7 +87,7 @@ def evaluate(csv_path: str) -> None:
 
     df = pd.read_csv(csv_path)
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
-    X, y, row_index = build_feature_matrix(df, return_index=True)
+    X, y, row_index = build_live_feature_matrix(str(csv_path))
 
     # train.py'nin ayırdığı test katı — DENGELENMEMİŞ, gerçek sınıf dağılımı.
     split_path = ARTIFACTS_DIR / "split_indices.json"

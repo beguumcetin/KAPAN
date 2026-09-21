@@ -49,3 +49,4 @@ frontend/dist/
 !model/artifacts/feature_names.json
 !model/artifacts/feature_baselines.json
 model/artifacts/*.pkl
+model/artifacts/live_features.npz
