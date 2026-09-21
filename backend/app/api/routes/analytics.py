@@ -62,6 +62,26 @@ class ThresholdMetric(BaseModel):
     false_negative_count: int
     true_negative_count: int | None = None
     alerts_per_10k_transactions: float
+    # train.py'nin validation üzerinde seçtiği eşik mi?
+    selected: bool | None = None
+
+
+class ThresholdCurvePoint(BaseModel):
+    threshold: float
+    precision: float
+    recall: float
+    f1: float
+    alerts_per_10k: float
+
+
+class ThresholdSelection(BaseModel):
+    """Eşik seçimi — yalnız validation katında, test'e bakılmadan yapılır."""
+    criterion: str
+    min_precision: float | None = None
+    selected_on: str
+    n_val: int
+    selected: ThresholdCurvePoint
+    curve: list[ThresholdCurvePoint]
 
 
 class EvaluationSet(BaseModel):
@@ -101,6 +121,7 @@ class ModelMetricsResponse(BaseModel):
     roc_curve: RocCurve | None
     pr_curve: PrCurve | None
     threshold_metrics: list[ThresholdMetric] | None
+    threshold_selection: ThresholdSelection | None
     evaluation_set: EvaluationSet | None
     primary_metric: str | None = None
     roc_auc_note: str | None = None
@@ -272,6 +293,7 @@ async def get_model_metrics() -> ModelMetricsResponse:
         roc_curve=raw.get("roc_curve"),
         pr_curve=raw.get("pr_curve"),
         threshold_metrics=raw.get("threshold_metrics"),
+        threshold_selection=raw.get("threshold_selection"),
         evaluation_set=raw.get("evaluation_set"),
         primary_metric=raw.get("primary_metric"),
         roc_auc_note=raw.get("roc_auc_note"),

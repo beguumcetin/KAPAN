@@ -42,8 +42,21 @@ from model.train import build_live_feature_matrix
 
 ARTIFACTS_DIR = Path("model/artifacts")
 
-# Analytics ekranına gidecek eşikler. 0.75 = settings.MODEL_THRESHOLD.
+# Analytics ekranına gidecek eşikler. Seçilen eşik (train.py, validation
+# üzerinde) her zaman tabloya eklenir; test katı eşik SEÇİMİNDE kullanılmaz,
+# yalnızca seçilmiş eşiğin test karşılığı raporlanır.
 REPORT_THRESHOLDS = [0.50, 0.60, 0.75, 0.85, 0.95]
+
+
+def _selected_threshold() -> float | None:
+    path = ARTIFACTS_DIR / "metrics.json"
+    if not path.exists():
+        return None
+    try:
+        with open(path) as f:
+            return float(json.load(f)["threshold_selection"]["selected"]["threshold"])
+    except (KeyError, TypeError, ValueError):
+        return None
 CURVE_POINTS = 200
 
 
@@ -124,7 +137,11 @@ def evaluate(csv_path: str) -> None:
     print(f"Average Precision (ANA): {avg_prec:.4f} | ROC-AUC (ikincil): {roc_auc:.4f}")
 
     # ── Eşik tablosu ──────────────────────────────────────────────────────
-    threshold_metrics = [_threshold_row(y_test, y_prob, t) for t in REPORT_THRESHOLDS]
+    selected = _selected_threshold()
+    report_at = sorted(set(REPORT_THRESHOLDS) | ({selected} if selected else set()))
+    threshold_metrics = [_threshold_row(y_test, y_prob, t) for t in report_at]
+    for row in threshold_metrics:
+        row["selected"] = selected is not None and row["threshold"] == round(selected, 2)
 
     print("\n(Dengelenmemiş test kümesi — alert/10k gerçek operasyonel yük)")
     print("\nThreshold | Precision | Recall | F1     | FPR      | Alert/10k")
@@ -134,6 +151,7 @@ def evaluate(csv_path: str) -> None:
             f"  {row['threshold']:.2f}    |  {row['precision']:.3f}    "
             f"| {row['recall']:.3f}  | {row['f1']:.4f} | {row['false_positive_rate']:.6f} "
             f"| {row['alerts_per_10k_transactions']:.1f}"
+            f"{'   ← seçilen eşik' if row['selected'] else ''}"
         )
 
     # ── Eğriler ───────────────────────────────────────────────────────────

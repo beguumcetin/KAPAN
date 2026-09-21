@@ -2,6 +2,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, model_validator
 from typing import List
 from functools import lru_cache
+import json
+import logging
 from pathlib import Path
 
 # Relative artifact paths broke when uvicorn was started from backend/: the
@@ -72,7 +74,25 @@ class Settings(BaseSettings):
     MODEL_PATH: str = Field(default=str(_ARTIFACTS_DIR / "xgboost_model.json"))
     SHAP_EXPLAINER_PATH: str = Field(default=str(_ARTIFACTS_DIR / "shap_explainer.pkl"))
     MODEL_METRICS_PATH: str = Field(default=str(_ARTIFACTS_DIR / "metrics.json"))
+    # Yedek değer. Gerçek eşik model/artifacts/metrics.json içinden okunur:
+    # train.py onu VALIDATION katında, önceden tanımlı bir ölçütle seçer.
+    # Ortam değişkeniyle açıkça verilirse o kazanır.
     MODEL_THRESHOLD: float = Field(default=0.75)
+
+    @model_validator(mode="after")
+    def _use_selected_threshold(self) -> "Settings":
+        if "MODEL_THRESHOLD" in self.model_fields_set:
+            return self
+        try:
+            with open(self.MODEL_METRICS_PATH) as f:
+                selected = json.load(f)["threshold_selection"]["selected"]["threshold"]
+            self.MODEL_THRESHOLD = float(selected)
+        except (OSError, KeyError, TypeError, ValueError):
+            logging.getLogger(__name__).warning(
+                "Seçilmiş eşik okunamadı, varsayılan %.2f kullanılıyor.",
+                self.MODEL_THRESHOLD,
+            )
+        return self
 
     # AML Engine
     SLIDING_WINDOW_HOURS: int = Field(default=24)

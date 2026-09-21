@@ -57,6 +57,9 @@ export default function Analytics() {
       }))
     : null;
 
+  const selection = metrics?.threshold_selection ?? null;
+  const prodThreshold = selection?.selected.threshold ?? null;
+
   const curveMissing =
     "Eğri noktaları metrics.json'da yok. `python -m model.evaluate` çalıştırın.";
 
@@ -70,8 +73,12 @@ export default function Analytics() {
     <div className="p-6 space-y-6 animate-fade-in">
       <div className="flex items-center gap-3">
         <h1 className="text-xl font-bold text-slate-100">Model Analitikleri</h1>
-        <Badge variant="success">ROC-AUC: 0.9061 (Test)</Badge>
-        <Badge variant="info">14,866 Test Örneği</Badge>
+        <Badge variant="success">
+          ROC-AUC: {metrics ? metrics.roc_auc.toFixed(4) : "—"} (Test)
+        </Badge>
+        <Badge variant="info">
+          {evalSet ? `${formatNum(evalSet.n_samples)} Test Örneği` : "Test seti —"}
+        </Badge>
       </div>
 
       {/* Top: ROC + PR */}
@@ -311,12 +318,74 @@ export default function Analytics() {
         </Card>
       )}
 
+      {/* Eşik seçimi — validation katında, test'e bakılmadan */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Eşik Seçimi (validation)</CardTitle>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {selection
+              ? `${formatNum(selection.n_val)} örneklik validation katı · ölçüt: ${selection.criterion} · test katı eşik seçiminde kullanılmadı`
+              : "Kaynak: model/artifacts/metrics.json"}
+          </p>
+        </CardHeader>
+        <CardContent>
+          {metricsLoading ? (
+            <Skeleton className="h-[260px] rounded-xl" />
+          ) : metricsError || !selection ? (
+            <ErrorState
+              title="Eşik seçim eğrisi yüklenemedi"
+              detail={metricsError?.message ?? "metrics.json içinde threshold_selection yok. `python -m model.train` çalıştırın."}
+              onRetry={() => void refetchMetrics()}
+            />
+          ) : (
+            <>
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={selection.curve} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis
+                    dataKey="threshold" type="number" domain={[0.05, 0.95]}
+                    tickFormatter={(v: number) => v.toFixed(2)}
+                    stroke={CHART.axis} tick={{ fontSize: 11 }}
+                    label={{ value: "Karar eşiği", position: "insideBottom", offset: -2, fill: CHART.axis, fontSize: 11 }}
+                  />
+                  <YAxis domain={[0, 1]} stroke={CHART.axis} tick={{ fontSize: 11 }} />
+                  <Tooltip
+                    contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.tooltipBorder}`, borderRadius: 8, fontSize: 12 }}
+                    labelFormatter={(v: number) => `Eşik ${Number(v).toFixed(2)}`}
+                    formatter={(v: number, name: string) => [Number(v).toFixed(3), name]}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <ReferenceLine
+                    x={selection.selected.threshold} stroke={CHART.accent} strokeDasharray="4 4"
+                    label={{ value: `seçilen ${selection.selected.threshold.toFixed(2)}`, fill: CHART.accent, fontSize: 11, position: "top" }}
+                  />
+                  {selection.min_precision !== null && (
+                    <ReferenceLine y={selection.min_precision} stroke={CHART.neutral} strokeDasharray="2 4" />
+                  )}
+                  <Line type="monotone" dataKey="recall" name="Recall" stroke={CHART.accent} dot={false} strokeWidth={2} />
+                  <Line type="monotone" dataKey="precision" name="Precision" stroke={CHART.neutralStrong} dot={false} strokeWidth={2} />
+                </LineChart>
+              </ResponsiveContainer>
+              <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+                Seçilen eşik <span className="font-mono text-brand">{selection.selected.threshold.toFixed(2)}</span>{" "}
+                — validation precision {selection.selected.precision.toFixed(3)}, recall{" "}
+                {selection.selected.recall.toFixed(3)}, 10.000 işlem başına{" "}
+                {selection.selected.alerts_per_10k.toFixed(1)} alert.
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Eşik analizi — gerçek ölçüm */}
       <Card>
         <CardHeader>
           <CardTitle>Eşik Analizi</CardTitle>
           <p className="mt-1 text-[11px] text-slate-500">
-            {sourceLine} · üretim eşiği <span className="font-mono text-brand">0.75</span>
+            {sourceLine} · üretim eşiği{" "}
+            <span className="font-mono text-brand">
+              {prodThreshold !== null ? prodThreshold.toFixed(2) : "—"}
+            </span>
           </p>
         </CardHeader>
         <CardContent>
@@ -340,7 +409,8 @@ export default function Analytics() {
                 </thead>
                 <tbody className="divide-y divide-slate-800/50">
                   {metrics.threshold_metrics.map((row) => {
-                    const isProduction = Math.abs(row.threshold - 0.75) < 0.001;
+                    const isProduction = row.selected === true
+                      || (prodThreshold !== null && Math.abs(row.threshold - prodThreshold) < 0.001);
                     return (
                       <tr
                         key={row.threshold}

@@ -415,6 +415,59 @@ def build_live_feature_matrix(
     return X, y, index
 
 
+# ── Karar eşiği seçimi ────────────────────────────────────────────────────────
+
+# Eşik eskiden koda 0.75 olarak yazılmıştı ve hangi veriyle/ölçütle seçildiğinin
+# kaydı yoktu. Artık yalnızca VALIDATION katında, önceden tanımlı tek bir ölçütle
+# seçilir; test katı eşik seçiminde hiç kullanılmaz.
+#
+# Ölçüt: precision >= MIN_PRECISION olan eşikler arasından recall'ü en yüksek
+# olanı seç. Gerekçe: AML ekibinde her yanlış alarm analist saati demek; en fazla
+# her 10 alarmdan 1'i yanlış olsun, bu kısıt altında olabildiğince çok şüpheli
+# işlem yakalansın. Hiçbir eşik kısıtı sağlamazsa F1'i en yükseğe çıkaran eşiğe
+# düşülür ve bu durum çıktıya yazılır.
+MIN_PRECISION = 0.90
+
+
+def select_threshold(y_true: np.ndarray, y_prob: np.ndarray) -> dict:
+    """Validation üzerinde eşik seç; seçimi ve tüm eğriyi birlikte döndür."""
+    grid = np.round(np.arange(0.05, 0.96, 0.01), 2)
+    rows = []
+    for t in grid:
+        pred = y_prob >= t
+        tp = int((pred & (y_true == 1)).sum())
+        fp = int((pred & (y_true == 0)).sum())
+        fn = int((~pred & (y_true == 1)).sum())
+        prec = tp / (tp + fp) if tp + fp else 0.0
+        rec = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
+        rows.append({"threshold": float(t), "precision": round(prec, 4),
+                     "recall": round(rec, 4), "f1": round(f1, 4),
+                     "alerts_per_10k": round((tp + fp) / len(y_true) * 10_000, 1)})
+
+    ok = [r for r in rows if r["precision"] >= MIN_PRECISION]
+    if ok:
+        best = max(ok, key=lambda r: (r["recall"], -r["threshold"]))
+        rule = f"precision >= {MIN_PRECISION} kısıtı altında en yüksek recall"
+    else:
+        best = max(rows, key=lambda r: r["f1"])
+        rule = f"hiçbir eşik precision >= {MIN_PRECISION} sağlamadı; en yüksek F1"
+
+    print(f"\n[Train] Eşik seçimi (yalnız validation, {len(y_true):,} örnek)")
+    print(f"[Train]   ölçüt: {rule}")
+    print(f"[Train]   seçilen eşik: {best['threshold']:.2f} | "
+          f"precision {best['precision']:.3f} | recall {best['recall']:.3f} | "
+          f"F1 {best['f1']:.3f} | alert/10k {best['alerts_per_10k']}")
+    return {
+        "criterion": rule,
+        "min_precision": MIN_PRECISION,
+        "selected_on": "validation",
+        "n_val": int(len(y_true)),
+        "selected": best,
+        "curve": rows,
+    }
+
+
 # ── Model training ────────────────────────────────────────────────────────────
 
 def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR)) -> None:
@@ -530,6 +583,8 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
     print(f"[Train] Validation Avg-Prec : {avg_prec:.4f}")
     print(classification_report(y_val, y_pred, target_names=["normal", "suspicious"]))
 
+    threshold_selection = select_threshold(y_val, y_prob)
+
     # ── Artifact kaydetme ─────────────────────────────────────────────────
     model_json = out / "xgboost_model.json"
     best_model.save_model(str(model_json))
@@ -562,6 +617,7 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
         "positive_rate_train": float(y_train.mean()),
         "positive_rate_val":   float(y_val.mean()),
         "resampling": "none",
+        "threshold_selection": threshold_selection,
         "elapsed_sec":      round(time.perf_counter() - t_total, 1),
     }
     with open(out / "metrics.json", "w") as f:

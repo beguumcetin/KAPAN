@@ -386,6 +386,26 @@ export interface ThresholdMetric {
   false_negative_count: number;
   true_negative_count: number | null;
   alerts_per_10k_transactions: number;
+  /** train.py'nin validation üzerinde seçtiği eşik mi? */
+  selected: boolean | null;
+}
+
+export interface ThresholdCurvePoint {
+  threshold: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  alerts_per_10k: number;
+}
+
+/** Eşik seçimi — yalnız validation katında, test'e bakılmadan yapılır. */
+export interface ThresholdSelection {
+  criterion: string;
+  min_precision: number | null;
+  selected_on: string;
+  n_val: number;
+  selected: ThresholdCurvePoint;
+  curve: ThresholdCurvePoint[];
 }
 
 export interface EvaluationSet {
@@ -421,6 +441,7 @@ export interface ModelMetrics {
   roc_curve: { fpr: number[]; tpr: number[] } | null;
   pr_curve: { precision: number[]; recall: number[] } | null;
   threshold_metrics: ThresholdMetric[] | null;
+  threshold_selection: ThresholdSelection | null;
   evaluation_set: EvaluationSet | null;
   primary_metric: string | null;
   roc_auc_note: string | null;
