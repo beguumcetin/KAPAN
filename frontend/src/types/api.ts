@@ -430,6 +430,10 @@ export interface ModelMetrics {
   roc_auc: number;
   avg_precision: number;
   cv_avg_precision: number | null;
+  cv_avg_precision_std: number | null;
+  /** ör. "TimeSeriesSplit(n_splits=5)" */
+  cv_strategy: string | null;
+  cv_fold_scores: number[] | null;
   n_train: number;
   n_val: number;
   positive_rate_train: number | null;

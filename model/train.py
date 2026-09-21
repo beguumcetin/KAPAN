@@ -32,7 +32,7 @@ from sklearn.metrics import (
     classification_report,
     roc_auc_score,
 )
-from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
+from sklearn.model_selection import GridSearchCV, TimeSeriesSplit, train_test_split
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
@@ -553,8 +553,12 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
 
     pipeline = Pipeline([("clf", base_model)])
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    print("[Train] GridSearchCV (5-fold) başlatılıyor …")
+    # Karıştırmalı CV, aynı hesap/ağın geçmiş ve gelecek işlemlerini aynı
+    # fold'un iki yakasına dağıtıp iyimser skor üretiyordu. Zaman serisi
+    # bölmesi her fold'da yalnız geçmişle eğitip geleceği ölçer — üretimdeki
+    # sırayla aynı.
+    cv = TimeSeriesSplit(n_splits=5)
+    print("[Train] GridSearchCV (TimeSeriesSplit, 5 fold) başlatılıyor …")
     t_gs = time.perf_counter()
     gs = GridSearchCV(
         pipeline, param_grid, cv=cv,
@@ -564,8 +568,18 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
     gs.fit(X_train, y_train)
     elapsed_gs = round(time.perf_counter() - t_gs, 1)
 
+    best_i = gs.best_index_
+    fold_scores = [
+        float(gs.cv_results_[f"split{k}_test_score"][best_i]) for k in range(cv.n_splits)
+    ]
+    cv_mean = float(gs.cv_results_["mean_test_score"][best_i])
+    cv_std = float(gs.cv_results_["std_test_score"][best_i])
+
     print(f"\n[Train] En iyi parametreler ({elapsed_gs}s): {gs.best_params_}")
-    print(f"[Train] En iyi CV avg-precision: {gs.best_score_:.4f}")
+    print(f"[Train] CV avg-precision (TimeSeriesSplit, {cv.n_splits} fold): "
+          f"{cv_mean:.4f} ± {cv_std:.4f}")
+    print("[Train]   fold skorları: "
+          + ", ".join(f"{v:.4f}" for v in fold_scores))
 
     # ── Değerlendirme ─────────────────────────────────────────────────────
     # Pipeline'ın kendisi tahmin edebilir ama artifact olarak saf XGBoost
@@ -609,7 +623,10 @@ def train(data_path: str = str(DATA_PATH), output_dir: str = str(ARTIFACTS_DIR))
         # Dengesiz veride ana metrik average precision'dır; ROC-AUC ikincil.
         "avg_precision":    round(avg_prec, 4),
         "roc_auc":          round(roc_auc, 4),
-        "cv_avg_precision": round(float(gs.best_score_), 4),
+        "cv_avg_precision": round(cv_mean, 4),
+        "cv_avg_precision_std": round(cv_std, 4),
+        "cv_strategy": f"TimeSeriesSplit(n_splits={cv.n_splits})",
+        "cv_fold_scores": [round(v, 4) for v in fold_scores],
         "best_params":      {k.replace("clf__", ""): v for k, v in gs.best_params_.items()},
         "n_train":          len(X_train),
         "n_val":            len(X_val),

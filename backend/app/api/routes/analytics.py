@@ -111,6 +111,9 @@ class ModelMetricsResponse(BaseModel):
     roc_auc: float
     avg_precision: float
     cv_avg_precision: float | None
+    cv_avg_precision_std: float | None = None
+    cv_strategy: str | None = None
+    cv_fold_scores: list[float] | None = None
     n_train: int
     n_val: int
     positive_rate_train: float | None
@@ -282,6 +285,9 @@ async def get_model_metrics() -> ModelMetricsResponse:
         roc_auc=float(raw["roc_auc"]),
         avg_precision=float(raw["avg_precision"]),
         cv_avg_precision=raw.get("cv_avg_precision"),
+        cv_avg_precision_std=raw.get("cv_avg_precision_std"),
+        cv_strategy=raw.get("cv_strategy"),
+        cv_fold_scores=raw.get("cv_fold_scores"),
         n_train=int(raw["n_train"]),
         n_val=int(raw["n_val"]),
         positive_rate_train=raw.get("positive_rate_train"),

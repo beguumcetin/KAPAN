@@ -171,22 +171,30 @@ export default function Analytics() {
               <>
                 <div className="grid grid-cols-4 gap-3 text-center">
                   {[
-                    { label: "ROC-AUC", value: metrics.roc_auc.toFixed(4) },
-                    { label: "Average Precision", value: metrics.avg_precision.toFixed(4) },
+                    { label: "ROC-AUC", value: metrics.roc_auc.toFixed(4), hint: undefined as string | undefined },
+                    { label: "Average Precision", value: metrics.avg_precision.toFixed(4), hint: undefined },
                     {
                       label: "CV Average Precision",
-                      value: metrics.cv_avg_precision?.toFixed(4) ?? "—",
+                      value:
+                        metrics.cv_avg_precision != null
+                          ? metrics.cv_avg_precision_std != null
+                            ? `${metrics.cv_avg_precision.toFixed(4)} ± ${metrics.cv_avg_precision_std.toFixed(4)}`
+                            : metrics.cv_avg_precision.toFixed(4)
+                          : "—",
+                      hint: metrics.cv_strategy ?? undefined,
                     },
                     {
                       label: "Pozitif Oranı (eğitim)",
                       value: metrics.positive_rate_train
                         ? `%${(metrics.positive_rate_train * 100).toFixed(1)}`
                         : "—",
+                      hint: undefined,
                     },
-                  ].map(({ label, value }) => (
+                  ].map(({ label, value, hint }) => (
                     <div key={label} className="space-y-1 rounded-xl bg-slate-800 p-3">
                       <p className="text-xs text-slate-500">{label}</p>
                       <p className="text-lg font-bold text-brand">{value}</p>
+                      {hint && <p className="font-mono text-[10px] text-slate-500">{hint}</p>}
                     </div>
                   ))}
                 </div>
