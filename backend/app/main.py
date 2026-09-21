@@ -5,6 +5,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 import logging
 import sys
+from pathlib import Path
+
+from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.core.database import create_all_tables
@@ -26,6 +29,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting %s v%s", settings.APP_NAME, settings.APP_VERSION)
+    logger.info(
+        "Resolved paths — model=%s metrics=%s db=%s",
+        settings.MODEL_PATH, settings.MODEL_METRICS_PATH,
+        make_url(settings.DATABASE_URL).render_as_string(hide_password=True),
+    )
 
     try:
         await create_all_tables()
@@ -102,7 +110,11 @@ async def health_check() -> dict:
             "loaded": ml_engine.model is not None,
             "feature_count": len(model_features),
             "expected_features": 25,
+            # Booleans only — paths stay in the startup log, not in responses.
+            "artifact_found": Path(settings.MODEL_PATH).is_file(),
+            "metrics_found": Path(settings.MODEL_METRICS_PATH).is_file(),
         },
+        "database": make_url(settings.DATABASE_URL).get_backend_name(),
     }
 
 

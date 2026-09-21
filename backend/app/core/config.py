@@ -6,7 +6,13 @@ from pathlib import Path
 
 # Relative artifact paths broke when uvicorn was started from backend/: the
 # model silently fell back to heuristic scoring and the demo produced no alerts.
-_ARTIFACTS_DIR = Path(__file__).resolve().parents[3] / "model" / "artifacts"
+# Walk up instead of a fixed depth: locally the repo root is parents[3], but in
+# the container (backend/app copied to /app/app) the artifacts volume is /app.
+_ARTIFACTS_DIR = next(
+    (p / "model" / "artifacts" for p in Path(__file__).resolve().parents
+     if (p / "model" / "artifacts").is_dir()),
+    Path(__file__).resolve().parents[3] / "model" / "artifacts",
+)
 # Same problem for SQLite: "./kapan_dev.db" opened a different file depending on
 # the launch directory. Pin it to backend/ (the Docker WORKDIR /app equivalent).
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
