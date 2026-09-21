@@ -7,6 +7,9 @@ from pathlib import Path
 # Relative artifact paths broke when uvicorn was started from backend/: the
 # model silently fell back to heuristic scoring and the demo produced no alerts.
 _ARTIFACTS_DIR = Path(__file__).resolve().parents[3] / "model" / "artifacts"
+# Same problem for SQLite: "./kapan_dev.db" opened a different file depending on
+# the launch directory. Pin it to backend/ (the Docker WORKDIR /app equivalent).
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -29,7 +32,7 @@ class Settings(BaseSettings):
     )
 
     # Database — override DATABASE_URL directly for SQLite local dev
-    DATABASE_URL: str = Field(default="sqlite+aiosqlite:///./kapan_dev.db")
+    DATABASE_URL: str = Field(default=f"sqlite+aiosqlite:///{_BACKEND_DIR / 'kapan_dev.db'}")
 
     POSTGRES_HOST: str = Field(default="localhost")
     POSTGRES_PORT: int = Field(default=5432)

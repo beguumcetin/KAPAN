@@ -53,6 +53,7 @@ services:
       REDIS_PORT: 6379
       MODEL_PATH: /app/model/artifacts/xgboost_model.json
       SHAP_EXPLAINER_PATH: /app/model/artifacts/shap_explainer.pkl
+      MODEL_METRICS_PATH: /app/model/artifacts/metrics.json
       LOG_LEVEL: INFO
     volumes:
       - ./model/artifacts:/app/model/artifacts:ro
