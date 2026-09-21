@@ -44,6 +44,12 @@ class TransactionCreate(TransactionBase):
 class TransactionRead(TransactionBase):
     model_config = {"from_attributes": True}
 
+    # Okurken IBAN biçimi zorlanmaz. Doğrulama giriş tarafının işi
+    # (TransactionCreate); çıkışta tekrar dayatmak, veritabanındaki tek bir eski
+    # kaydın bütün listeyi 500 ile düşürmesine yol açıyordu.
+    sender_iban: str
+    receiver_iban: str
+
     id: uuid.UUID
     risk_score: float
     kpn_codes: list[str] | None = None

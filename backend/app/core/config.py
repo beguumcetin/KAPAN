@@ -16,8 +16,11 @@ _ARTIFACTS_DIR = next(
     Path(__file__).resolve().parents[3] / "model" / "artifacts",
 )
 # Same problem for SQLite: "./kapan_dev.db" opened a different file depending on
-# the launch directory. Pin it to backend/ (the Docker WORKDIR /app equivalent).
-_BACKEND_DIR = Path(__file__).resolve().parents[2]
+# the launch directory. Pin it next to the artifacts, at the repo root — that is
+# the file local development has been using. Pinning it to backend/ instead
+# silently switched the app onto an abandoned copy. Containers set
+# DATABASE_URL / POSTGRES_* explicitly and do not reach this default.
+_DB_DIR = _ARTIFACTS_DIR.parents[1]
 
 
 class Settings(BaseSettings):
@@ -40,7 +43,7 @@ class Settings(BaseSettings):
     )
 
     # Database — override DATABASE_URL directly for SQLite local dev
-    DATABASE_URL: str = Field(default=f"sqlite+aiosqlite:///{_BACKEND_DIR / 'kapan_dev.db'}")
+    DATABASE_URL: str = Field(default=f"sqlite+aiosqlite:///{_DB_DIR / 'kapan_dev.db'}")
 
     POSTGRES_HOST: str = Field(default="localhost")
     POSTGRES_PORT: int = Field(default=5432)
