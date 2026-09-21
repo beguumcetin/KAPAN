@@ -1,5 +1,5 @@
 import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Legend, ReferenceLine,
 } from "recharts";
 import { useQuery } from "@tanstack/react-query";
@@ -10,19 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { CHART } from "@/lib/riskPalette";
-import { mockTimeseries } from "@/lib/mockData";
 import { formatNum } from "@/lib/utils";
-
-// Weekly false positives
-const FP_TREND = [
-  { week: "H1", kapan: 3, legacy: 22 },
-  { week: "H2", kapan: 4, legacy: 19 },
-  { week: "H3", kapan: 2, legacy: 25 },
-  { week: "H4", kapan: 3, legacy: 21 },
-  { week: "H5", kapan: 4, legacy: 28 },
-  { week: "H6", kapan: 3, legacy: 24 },
-];
-
 
 export default function Analytics() {
   // İki ayrı kaynak, iki ayrı kart:
@@ -210,21 +198,6 @@ export default function Analytics() {
                 </div>
               </>
             ) : null}
-            <ResponsiveContainer width="100%" height={150}>
-              <BarChart data={FP_TREND} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
-                <XAxis dataKey="week" tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} />
-                <YAxis tick={{ fill: CHART.axis, fontSize: 10 }} tickLine={false} axisLine={false} />
-                <Tooltip contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }} />
-                <Legend iconType="square" wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="kapan"  fill={CHART.accent} fillOpacity={0.8} radius={[3,3,0,0]} name="KAPAN FP"  />
-                <Bar dataKey="legacy" fill={CHART.neutral} fillOpacity={0.6} radius={[3,3,0,0]} name="Legacy FP" />
-              </BarChart>
-            </ResponsiveContainer>
-            <p className="text-[10px] text-slate-600">
-              Haftalık false-positive trendi temsilidir; metrics.json bu kırılımı
-              içermiyor.
-            </p>
           </CardContent>
         </Card>
 
