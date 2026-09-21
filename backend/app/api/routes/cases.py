@@ -254,22 +254,19 @@ async def list_cases(
     open_counts: dict[str, int] = {}
     max_risks: dict[str, float] = {}
     if ibans:
+        # Same scope as the case detail: the account as sender OR receiver.
+        wanted = set(ibans)
         res = await db.execute(
-            select(Transaction.sender_iban, func.count(Alert.id))
+            select(Transaction.sender_iban, Transaction.receiver_iban,
+                   Transaction.risk_score, Alert.status)
             .join(Alert, Alert.transaction_id == Transaction.id)
-            .where(Transaction.sender_iban.in_(ibans), Alert.status == AlertStatus.OPEN)
-            .group_by(Transaction.sender_iban)
+            .where(or_(Transaction.sender_iban.in_(ibans), Transaction.receiver_iban.in_(ibans)))
         )
-        open_counts = {iban: int(cnt or 0) for iban, cnt in res.fetchall()}
-
-        # Vakaya bağlı alert'lerin en yüksek işlem riski — rozet buradan gelir.
-        res = await db.execute(
-            select(Transaction.sender_iban, func.max(Transaction.risk_score))
-            .join(Alert, Alert.transaction_id == Transaction.id)
-            .where(Transaction.sender_iban.in_(ibans))
-            .group_by(Transaction.sender_iban)
-        )
-        max_risks = {iban: float(v or 0.0) for iban, v in res.fetchall()}
+        for sender, receiver, tx_risk, status in res.fetchall():
+            for iban in {sender, receiver} & wanted:
+                if status == AlertStatus.OPEN:
+                    open_counts[iban] = open_counts.get(iban, 0) + 1
+                max_risks[iban] = max(max_risks.get(iban, 0.0), float(tx_risk or 0.0))
 
     return CaseListResponse(
         items=[
@@ -326,7 +323,7 @@ async def get_case_detail(
     alert_rows = (await db.execute(
         select(Alert, Transaction.sender_iban, Transaction.risk_score, Transaction.feature_vector)
         .join(Transaction, Alert.transaction_id == Transaction.id)
-        .where(Transaction.sender_iban == iban)
+        .where(or_(Transaction.sender_iban == iban, Transaction.receiver_iban == iban))
         .order_by(desc(Alert.created_at))
     )).all()
 

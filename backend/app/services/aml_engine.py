@@ -133,8 +133,10 @@ class AMLEngine:
         # 10. Create single alert per transaction (primary KPN only)
         alert_ids: list[uuid.UUID] = []
         if risk_score >= settings.MODEL_THRESHOLD and triggered_rules:
-            # Use first triggered rule as primary
-            primary_rule = triggered_rules[0]
+            # KPN-999 only restates the score; prefer the typology rule that explains why.
+            primary_rule = next(
+                (r for r in triggered_rules if r.code != "KPN-999"), triggered_rules[0]
+            )
             alert = Alert(
                 transaction_id=tx.id,
                 kpn_code=primary_rule.code,

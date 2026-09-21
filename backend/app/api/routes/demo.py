@@ -349,12 +349,16 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     await asyncio.sleep(2.0)
 
     # ADIM 7 — Alert paneli
-    all_alert_ids = exit_res.get("alert_ids", []) + night_res.get("alert_ids", [])
+    all_alert_ids = [
+        aid
+        for res in (*analysis_results, night_res, exit_res, *layer_results)
+        for aid in res.get("alert_ids", [])
+    ]
     await demo_manager.broadcast({
         **STEPS[6],
         "elapsed_ms": int((time.perf_counter() - t0) * 1000),
         "data": {
-            "alert_count": max(len(all_alert_ids), 1),
+            "alert_count": len(all_alert_ids),
             "severity": "CRITICAL",
             "account_iban": AHMET_IBAN,
         },

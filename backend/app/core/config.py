@@ -2,6 +2,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, model_validator
 from typing import List
 from functools import lru_cache
+from pathlib import Path
+
+# Relative artifact paths broke when uvicorn was started from backend/: the
+# model silently fell back to heuristic scoring and the demo produced no alerts.
+_ARTIFACTS_DIR = Path(__file__).resolve().parents[3] / "model" / "artifacts"
 
 
 class Settings(BaseSettings):
@@ -55,9 +60,9 @@ class Settings(BaseSettings):
         return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
 
     # ML Model
-    MODEL_PATH: str = Field(default="model/artifacts/xgboost_model.json")
-    SHAP_EXPLAINER_PATH: str = Field(default="model/artifacts/shap_explainer.pkl")
-    MODEL_METRICS_PATH: str = Field(default="model/artifacts/metrics.json")
+    MODEL_PATH: str = Field(default=str(_ARTIFACTS_DIR / "xgboost_model.json"))
+    SHAP_EXPLAINER_PATH: str = Field(default=str(_ARTIFACTS_DIR / "shap_explainer.pkl"))
+    MODEL_METRICS_PATH: str = Field(default=str(_ARTIFACTS_DIR / "metrics.json"))
     MODEL_THRESHOLD: float = Field(default=0.75)
 
     # AML Engine

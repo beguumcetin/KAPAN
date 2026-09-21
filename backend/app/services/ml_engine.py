@@ -69,7 +69,7 @@ class MLEngine:
             except Exception as exc:
                 logger.warning("PKL load failed: %s", exc)
 
-        feat_path = Path("model/artifacts/feature_names.json")
+        feat_path = model_path.with_name("feature_names.json")
         if feat_path.exists():
             with open(feat_path) as f:
                 self._feature_names = json.load(f)
