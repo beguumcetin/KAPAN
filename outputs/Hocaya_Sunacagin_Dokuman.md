@@ -8,21 +8,21 @@
 **KAPAN**, gerçek zamanlı işlem akışlarında finansal dolandırıcılık ağlarını tespit eden **AML (Anti-Money Laundering) karar destek sistemidir.**
 
 - **Teknoloji**: XGBoost (makine öğrenmesi) + NetworkX (ağ analizi) + SHAP (açıklanabilirlik)
-- **Özellik**: 25 özellik (veri sızıntısı kaldırılmış)
-- **Performans**: ROC-AUC 0.9187, Recall %62
-- **Tespit süresi**: 2.58 saniye (canlı demo)
-- **KPN Tipologies**: 10+ dolandırıcılık türü
+- **Özellik**: 24 özellik (canlı sistemle aynı, noktasal-zamanlı tanım)
+- **Performans (test)**: AP 0.7528, ROC-AUC 0.9569; eşik 0.55'te recall %61, precision %90
+- **Analiz süresi**: 16 işlem 0.35 saniyede (canlı demo; ekrandaki akış sunum için yavaşlatılmıştır)
+- **KPN kuralları**: 10 kural — 8 dolandırıcılık tipolojisi, izleme listesi eşleşmesi (KPN-110) ve kritik model skoru (KPN-999)
 
 ---
 
 ## 🎯 PROBLEM AÇIKLAMASI
 
 Dolandırıcılık ağları giderek sofistike:
-1. **Smurfing**: 8 hesaptan Ahmet'e 9.000 TL (eşik altında)
+1. **Smurfing**: 8 hesaptan Ahmet'e 9.000–9.840 TL (eşik altında)
 2. **Gece anomalisi**: 03:12'de 142.500 TL (saatsel anomali)
 3. **Para katırı**: Ahmet'ten 138.000 TL çıkışı (işlem topolojisi)
 
-Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomali ve zamansal örüntü ile **2.58 saniyede** karar verir.
+Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomali ve zamansal örüntü ile senaryodaki **16 işlemi 0.35 saniyede** analiz eder.
 
 ---
 
@@ -32,27 +32,33 @@ Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomal
 |--------|-------|
 | Veri | 99,101 işlem, %2.1 fraud |
 | Split | %70 train, %15 val, %15 test (temporal) |
-| CV Avg Precision | 0.6058 |
-| **Validation ROC-AUC** | **0.9187** |
-| **Validation Avg Precision** | **0.6674** |
-| Validation Recall (şüpheli) | **62%** |
-| Validation Precision (şüpheli) | 52% |
+| Özellik | 24 (canlı sistemle aynı 24 saatlik pencere tanımı) |
+| CV Avg Precision (TimeSeriesSplit, 5 fold) | 0.7443 ± 0.0325 |
+| Validation Avg Precision | 0.7948 |
+| **Test Avg Precision** | **0.7528** |
+| **Test ROC-AUC** | **0.9569** |
+| Karar eşiği | 0.55 (yalnız validation'da seçildi: precision ≥ 0.90 kısıtı altında en yüksek recall) |
+| Test Precision (eşik 0.55) | 0.897 |
+| Test Recall (eşik 0.55) | 0.608 |
 
-**Sonuç**: Şüpheli işlemlerin %62'sini bulur, minimal overfit (AP diff = 0.062)
+**Sonuç**: Eşik 0.55'te test kümesindeki şüpheli işlemlerin %61'ini yakalar; her 10 alarmdan yaklaşık 9'u doğrudur. Aynı üreticiden farklı seed'le üretilmiş, modelin hiç görmediği yeni bir veri partisinde sonuçlar tutarlıdır (AP 0.79, precision 0.90).
 
 ---
 
 ## 🎬 CANLI DEMO
 
-**Senaryo**: Smurfing + Gece Anomalisi + Para Katırı
+**Senaryo**: Smurfing + Gece Anomalisi + Para Katırı + İzleme Listesi
 
 ```
-KPN-104 (Smurfing)     → Risk 0.89  (8 × 9K TL)
-KPN-101 (Gece)         → Risk 0.983 (03:12, 142.5K TL)
-KPN-103 (İstasyon)     → Risk 0.968 (Çıkış, 138K TL)
-KPN-999 (ML)           → Tetiklendi
+KPN-104 (Smurfing)        → 8 × 9.000–9.840 TL; risk her transferde artar, tepe 0.733 (YÜKSEK) — 2 alert
+KPN-101 (Gece)            → 03:12, 142.500 TL; kural tetiklenir, risk 0.200 (DÜŞÜK) — alert yok
+KPN-102 + KPN-103         → Ahmet'ten 12 dk sonra 138.000 TL çıkış; risk 0.722 (YÜKSEK) — 1 alert
+Katmanlama (6 işlem)      → risk 0.748–0.988; KPN-103 × 3 alert, KPN-101 × 1 alert
+KPN-110 (İzleme listesi)  → listedeki çıkış hesabına giden 2 transfer — 2 KRİTİK alert
+KPN-999 (Kritik skor)     → risk ≥ 0.95 olan katmanlama işlemlerinde tetiklenir
 
-⚠️ ALARM: Tespit süresi 2.58 saniye, 4 KPN, 2 alert
+⚠️ SONUÇ: 16 işlem 0.35 saniyede analiz edildi, 6 farklı KPN kodu, 9 alert
+   Ahmet'in vakası: 3 alert, en yüksek risk 0.733 (YÜKSEK)
 ```
 
 ---
@@ -70,9 +76,9 @@ KPN-999 (ML)           → Tetiklendi
 
 ## 🎓 BİLİNEN SINIRLAMALAR VE GELECEK ÇALIŞMA
 
-Modelimiz sentetik veri üzerinde eğitildi ve bu verinin üretim biçiminden kaynaklanan bir kısayolu öğrendiği tespit edildi: normal işlemler sabit bir hesap havuzundan üretilirken, şüpheli işlemler her senaryoda yeni hesaplarla oluşturuluyor. Dolayısıyla model, işlem davranışından çok "bu hesap havuzun dışında mı" sinyalini kullanıyor; tek başına bu ayrım bile test kümesinde 0.52 ortalama kesinlik (AP) veriyor ve tipoloji bazlı yakalama oranları doğrudan bu orana bağlı kalıyor. Ayrıca eğitim özellikleri tüm dönemin grafı üzerinden, canlı sistem ise 24 saatlik pencere üzerinden hesaplandığı için aynı işlem iki ortamda farklı skor alıyor (AP 0.77'ye karşı 0.24). Bu nedenle çevrimdışı metriklerimizi üretim başarısının garantisi olarak sunmuyoruz.
+Modelimiz sentetik veri üzerinde eğitildi ve bu verinin üretim biçiminden kaynaklanan bir kısayolu öğrendiği tespit edildi: normal işlemler sabit bir hesap havuzundan üretilirken, şüpheli işlemler her senaryoda yeni hesaplarla oluşturuluyor. Dolayısıyla model, işlem davranışından çok "bu hesap havuzun dışında mı" sinyalini kullanıyor; tek başına bu ayrım bile test kümesinde 0.52 ortalama kesinlik (AP) veriyor ve tipoloji bazlı yakalama oranları doğrudan bu orana bağlı kalıyor. Denetim sırasında eğitim ile canlı skorlamanın farklı özellik tanımları kullandığını da tespit ettik (aynı test işlemleri çevrimdışı AP 0.77, canlı yolda 0.24; canlıda normal işlemlerin neredeyse tamamı alarm üretiyordu). Bu uyumsuzluğu giderdik: model artık canlı sistemle aynı 24 saatlik, noktasal-zamanlı özelliklerle eğitiliyor ve yukarıdaki metrikler bu yolla ölçüldü. Yine de sentetik veri nedeniyle çevrimdışı metriklerimizi üretim başarısının garantisi olarak sunmuyoruz.
 
-Gelecek çalışma olarak üç adım planlıyoruz: (1) eğitim ve canlı skorlamanın aynı, noktasal-zamanlı özellik üreticisini kullanması; (2) hesap havuzunun zaman içinde değişmesi, yani şüpheli ve normal hesapların aynı havuzdan gelmesi ve havuzun dönem boyunca yenilenmesi; (3) gönderen/alıcı simetrisi — özelliklerin yalnızca gönderen değil her iki taraf için de hesaplanması ve değerlendirmenin hesap-ayrık bir holdout kümesinde tekrarlanması.
+Gelecek çalışma olarak iki adım planlıyoruz: (1) hesap havuzunun zaman içinde değişmesi, yani şüpheli ve normal hesapların aynı havuzdan gelmesi ve havuzun dönem boyunca yenilenmesi; (2) gönderen/alıcı simetrisi — özelliklerin yalnızca gönderen değil her iki taraf için de hesaplanması ve değerlendirmenin hesap-ayrık bir holdout kümesinde tekrarlanması.
 
 Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli).
 
@@ -91,12 +97,12 @@ Gerçek yaptırım listeleri (BM Güvenlik Konseyi, OFAC, AB, MASAK'ın malvarl�
 ## ✅ STATUS
 
 - Faz 1 (Güvenlik): 9/9 ✅
-- Faz 2 (Model): 9/9 ✅ (AP 0.6674)
+- Faz 2 (Model): ✅ Canlı sistemle aynı özelliklerle yeniden eğitildi (test AP 0.7528, ROC-AUC 0.9569)
 - Faz 3 (Demo): 6/11 ✅ (Demo çalışıyor)
 - Faz 5 (Docs): 4/4 ✅
 
-**Sunuma hazır.**
+**Durum (22 Eylül 2026):** Demo deterministik ve uçtan uca doğrulandı; 12 otomatik backend testi geçiyor.
 
 ---
 
-**MCBÜ Veri Bilimi (SSD 1216)** | 16 Eylül 2026
+**MCBÜ Veri Bilimi (SSD 1216)** | 22 Eylül 2026

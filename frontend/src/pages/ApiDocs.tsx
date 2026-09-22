@@ -314,7 +314,7 @@ export default function ApiDocs() {
             {[
               { step: "1", title: "İşlem Gönder", code: "POST /api/v1/transactions/analyze", desc: "Her işlemi gerçek zamanlı analiz için gönderin." },
               { step: "2", title: "Risk Skoru Al", code: "risk_score: 0-1, severity: LOW..CRITICAL", desc: `Skor ${threshold ?? "üretim eşiğini"}${threshold ? " eşiğini" : ""} aşıp en az bir KPN kuralı tetiklendiğinde alert oluşur ve analist paneline düşer. İzleme listesi eşleşmesi (KPN-110) skordan bağımsız KRİTİK alert açar.` },
-              { step: "3", title: "WebSocket ile İzle", code: "ws://host:8000/ws/demo", desc: "Gerçek zamanlı event stream için WebSocket bağlantısı kurun." },
+              { step: "3", title: "Demo Kanalı (WebSocket)", code: "ws://host:8000/ws/demo", desc: "Yalnızca jüri demosunun adımlarını yayınlar; üretimde (ENVIRONMENT=production) kapalıdır. Banka entegrasyonu için gerçek zamanlı olay akışı sağlamaz — alert'ler REST ile (GET /api/v1/alerts) okunur." },
             ].map(({ step, title, code, desc }) => (
               <div key={step} className="rounded-xl bg-slate-800 p-4 space-y-2">
                 <div className="flex items-center gap-2">

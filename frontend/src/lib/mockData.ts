@@ -48,7 +48,7 @@ export const mockDashboardStats: DashboardView = {
     { code: "KPN-103", name: "İstasyon Hesap", count: 19 },
     { code: "KPN-105", name: "Hız Patlaması", count: 15 },
   ],
-  model_auc: 0.9061,
+  model_auc: 0.9569,
 };
 
 export const mockTimeseries: TimeseriesPointView[] = Array.from({ length: 24 }, (_, i) => ({
