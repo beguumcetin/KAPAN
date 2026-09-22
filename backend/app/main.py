@@ -16,7 +16,7 @@ from app.services.graph_engine import GRAPH_FEATURE_NAMES
 from app.services.ml_engine import ml_engine
 from app.services.explainer import explainer
 from app.services.demo_manager import demo_manager
-from app.api.routes import transactions, alerts, accounts, analytics, cases, kpn, simulation
+from app.api.routes import transactions, alerts, accounts, analytics, cases, kpn, simulation, watchlist
 from app.api.routes import demo as demo_routes
 
 logging.basicConfig(
@@ -79,6 +79,7 @@ app.include_router(alerts.router, prefix=PREFIX)
 app.include_router(accounts.router, prefix=PREFIX)
 app.include_router(cases.router, prefix=PREFIX)
 app.include_router(kpn.router, prefix=PREFIX)
+app.include_router(watchlist.router, prefix=PREFIX)
 app.include_router(analytics.router, prefix=PREFIX)
 
 # Demo ve simulation endpoints — production'da devre dışı

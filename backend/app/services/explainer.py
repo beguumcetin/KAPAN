@@ -125,6 +125,19 @@ class _NetworkHub(KPNRule):
         return f.get("betweenness_centrality", 0) > 0.10
 
 
+class _WatchlistMatch(KPNRule):
+    code: str = "KPN-110"
+    name: str = "İzleme Listesi Eşleşmesi"
+    description: str = (
+        "Gönderen veya alıcı IBAN iç izleme listesinde — model skorundan "
+        "bağımsız zorunlu inceleme"
+    )
+    severity: Severity = "CRITICAL"
+
+    def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
+        return f.get("watchlist_hit", 0) >= 1
+
+
 class _CriticalRisk(KPNRule):
     code: str = "KPN-999"
     name: str = "Kritik Risk Skoru"
@@ -137,6 +150,7 @@ class _CriticalRisk(KPNRule):
 
 # All active rules — evaluated in priority order
 _ALL_RULES: list[KPNRule] = [
+    _WatchlistMatch(),
     _CriticalRisk(),
     _StarTopologyFanIn(),
     _StationAccount(),

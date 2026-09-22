@@ -1,4 +1,7 @@
 import type {
+  WatchlistCreate,
+  WatchlistEntry,
+  WatchlistResponse,
   AccountListResponse,
   AccountProfileResponse,
   AccountRead,
@@ -47,6 +50,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       res.status,
     );
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -99,6 +103,14 @@ export const api = {
 
   // KPN kural kataloğu — frontend kopyası değil, kural motorunun kendisi.
   listKpnRules: () => request<KpnRulesResponse>("/kpn/rules"),
+
+  // İzleme listesi (KPN-110)
+  listWatchlist: () => request<WatchlistResponse>("/watchlist/"),
+  getWatchlistEntry: (iban: string) => request<WatchlistEntry>(`/watchlist/${iban}`),
+  addToWatchlist: (body: WatchlistCreate) =>
+    request<WatchlistEntry>("/watchlist/", { method: "POST", body: JSON.stringify(body) }),
+  removeFromWatchlist: (iban: string) =>
+    request<void>(`/watchlist/${iban}`, { method: "DELETE" }),
 
   // Analytics
   getDashboard: () => request<DashboardStats>("/analytics/dashboard"),

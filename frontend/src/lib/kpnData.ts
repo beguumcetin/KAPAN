@@ -57,6 +57,12 @@ export const KPN_DEFINITIONS: KPNDefinition[] = [
     severity: "MEDIUM",
   },
   {
+    code: "KPN-110",
+    name: "İzleme Listesi Eşleşmesi",
+    description: "Gönderen veya alıcı IBAN iç izleme listesinde — model skorundan bağımsız zorunlu inceleme",
+    severity: "CRITICAL",
+  },
+  {
     code: "KPN-999",
     name: "Kritik Risk Skoru",
     description: "Model risk skoru 0.95 eşiğini aştı — acil insan incelemesi gerektirir",

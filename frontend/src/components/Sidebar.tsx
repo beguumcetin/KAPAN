@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, Activity, Network, AlertTriangle,
-  BarChart3, ChevronLeft, ChevronRight, Code2, Play, BookOpen,
+  BarChart3, ChevronLeft, ChevronRight, Code2, Play, BookOpen, ShieldBan,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import DemoModal from "./DemoModal";
@@ -14,6 +14,7 @@ const NAV = [
   { to: "/graph",      icon: Network,          label: "Network Grafiği" },
   { to: "/alerts",     icon: AlertTriangle,    label: "Alert Yönetimi"  },
   { to: "/analytics",  icon: BarChart3,        label: "Analitik"        },
+  { to: "/watchlist",  icon: ShieldBan,        label: "İzleme Listesi"  },
   { to: "/kpn-guide",  icon: BookOpen,         label: "KPN Kod Rehberi" },
   { to: "/api-docs",   icon: Code2,            label: "API Docs"        },
 ];

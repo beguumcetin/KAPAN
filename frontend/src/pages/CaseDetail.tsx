@@ -19,7 +19,9 @@ import { ErrorState } from "@/components/ui/error-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
 import { RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
-import type { CaseDetail as CaseDetailType, GraphNode, ShapReason } from "@/types/api";
+import type {
+  CaseDetail as CaseDetailType, GraphNode, SanctionsScreening, ShapReason,
+} from "@/types/api";
 
 const VERDICTS = [
   { value: "", label: "Karar seçin…" },
@@ -84,6 +86,39 @@ function ShapReasonRow({
         </span>
       </div>
     </li>
+  );
+}
+
+/** İzleme listesi taraması — KPN-110 ile aynı kaynak (watchlist tablosu). */
+function ScreeningStrip({ screening, hops }: { screening: SanctionsScreening; hops: number }) {
+  const lists = screening.checked_lists.length ? screening.checked_lists.join(", ") : "İç izleme listesi";
+  if (screening.status === "clean") {
+    return (
+      <p className="mt-3 border-t border-edge pt-3 text-sm text-fg-subtle">
+        İzleme listesi: <span className="font-semibold text-fg">temiz</span> — {hops} adımlık ağda
+        listeli hesap yok · taranan: {lists}
+      </p>
+    );
+  }
+  const hit = screening.status === "hit";
+  return (
+    <div
+      className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+        hit ? "border-danger/40 bg-danger/10 text-danger" : "border-warning/40 bg-warning/10 text-warning"
+      }`}
+    >
+      <p className="font-semibold">
+        İzleme listesi: {hit ? "EŞLEŞME — bu hesap listede (KPN-110)" : "İNCELE — vaka ağında listeli hesap var"}
+      </p>
+      <ul className="mt-1 space-y-0.5 text-fg">
+        {screening.matches.map((m) => (
+          <li key={m.iban} className="font-mono text-xs">
+            {maskIban(m.iban)} · {m.relation} · {m.list_name}
+            {m.reason ? ` · ${m.reason}` : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -251,7 +286,7 @@ export default function CaseDetail() {
                 STR raporu üret
               </Button>
             ) : (
-              <Tooltip content="STR üretimi için yaptırım taraması modülü gerekiyor — henüz devrede değil.">
+              <Tooltip content="STR raporu üretimi henüz devrede değil.">
                 <span>
                   <Button variant="primary" size="sm" disabled>
                     <FileText size={14} />
@@ -269,6 +304,8 @@ export default function CaseDetail() {
             <span className="font-semibold">{data.primary_reason}</span>
           </p>
         )}
+
+        <ScreeningStrip screening={data.sanctions_screening} hops={hops} />
       </div>
 
       {/* ── 2. Graf + gerekçeler ──────────────────────────────────────── */}

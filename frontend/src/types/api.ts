@@ -283,10 +283,41 @@ export interface AnalystNote {
   text: string;
 }
 
+export interface SanctionsMatch {
+  iban: string;
+  list_name: string;
+  reason: string | null;
+  /** Vakanın hesabından uzaklık (adım); 0 = hesabın kendisi. */
+  hops: number | null;
+  relation: string;
+  added_at: string | null;
+}
+
+/** "hit": vakanın hesabı listede · "review": vaka ağında listeli hesap var. */
 export interface SanctionsScreening {
   status: "clean" | "hit" | "review";
   checked_lists: string[];
-  matches: Record<string, unknown>[];
+  matches: SanctionsMatch[];
+}
+
+export interface WatchlistEntry {
+  iban: string;
+  list_name: string;
+  reason: string | null;
+  added_by: string | null;
+  created_at: string;
+}
+
+export interface WatchlistResponse {
+  items: WatchlistEntry[];
+  total: number;
+}
+
+export interface WatchlistCreate {
+  iban: string;
+  list_name?: string;
+  reason?: string | null;
+  added_by?: string | null;
 }
 
 export interface CaseSubgraph {

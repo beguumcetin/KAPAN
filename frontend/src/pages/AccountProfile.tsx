@@ -1,11 +1,11 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, AlertTriangle, Network, Lock } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, AlertTriangle, Network, Lock, ShieldBan } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { fetchWithFallback } from "@/lib/fetchWithFallback";
 import {
   toAccountProfileView,
@@ -27,6 +27,43 @@ import NetworkGraph from "@/components/NetworkGraph";
 import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
 import { CHART, RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
 import { mockAlerts, mockTransactions } from "@/lib/mockData";
+
+function WatchlistToggle({ iban }: { iban: string }) {
+  const queryClient = useQueryClient();
+  const entry = useQuery({
+    queryKey: ["watchlist", iban],
+    // 404 = listede değil; hata değil.
+    queryFn: () =>
+      api.getWatchlistEntry(iban).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }),
+    retry: false,
+  });
+  const toggle = useMutation({
+    mutationFn: async (): Promise<void> => {
+      if (entry.data) await api.removeFromWatchlist(iban);
+      else await api.addToWatchlist({ iban, reason: "Hesap profilinden eklendi", added_by: "analist" });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["watchlist"] });
+      void queryClient.invalidateQueries({ queryKey: ["case"] });
+    },
+  });
+  if (entry.isLoading || entry.isError) return null;
+  const listed = Boolean(entry.data);
+  return (
+    <Button
+      variant={listed ? "danger" : "outline"}
+      size="sm"
+      onClick={() => toggle.mutate()}
+      disabled={toggle.isPending}
+    >
+      <ShieldBan size={14} />
+      {listed ? "İzleme listesinden çıkar" : "İzleme listesine ekle"}
+    </Button>
+  );
+}
 
 export default function AccountProfile() {
   const { iban } = useParams<{ iban: string }>();
@@ -122,6 +159,7 @@ export default function AccountProfile() {
             <Network size={14} />
             Network Grafiği
           </Button>
+          {iban && <WatchlistToggle iban={iban} />}
           <Button variant="danger" size="sm">
             <Lock size={14} />
             Kilitle

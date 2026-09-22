@@ -8,7 +8,7 @@ Pipeline per transaction:
   4. XGBoost predict (MLEngine)
   5. SHAP explain (Explainer)
   6. KPN rule evaluation
-  7. Create Alert when risk ≥ threshold
+  7. Create Alert when risk ≥ threshold, or unconditionally on a watchlist hit
   8. Persist to DB
 """
 
@@ -27,6 +27,7 @@ from app.core.config import settings
 from app.models.account import Account
 from app.models.alert import Alert, AlertSeverity, AlertStatus, Case
 from app.models.transaction import Transaction
+from app.models.watchlist import WatchlistEntry
 from app.services.explainer import KPNRule, evaluate_kpn_rules, explainer
 from app.services.graph_engine import graph_engine
 from app.services.ml_engine import RiskLabel, ml_engine
@@ -118,7 +119,10 @@ class AMLEngine:
         shap_values: dict[str, float] = shap_result["shap_values"]
         top_features: list[dict] = shap_result["top_features"]
 
-        # 7. KPN rules
+        # 7. KPN rules — izleme listesi girdisi kural motoruna özel, modele girmez.
+        features["watchlist_hit"] = float(
+            await self._watchlist_hit(tx.sender_iban, tx.receiver_iban, db)
+        )
         triggered_rules: list[KPNRule] = evaluate_kpn_rules(features, risk_score)
         explanation = explainer.generate_explanation(shap_values, triggered_rules, risk_score)
 
@@ -132,16 +136,19 @@ class AMLEngine:
 
         # 10. Create single alert per transaction (primary KPN only)
         alert_ids: list[uuid.UUID] = []
-        if risk_score >= settings.MODEL_THRESHOLD and triggered_rules:
+        # İzleme listesi eşleşmesi model kapısını bilerek atlar: listedeki bir
+        # hesapla işlem, skor ne olursa olsun zorunlu incelemedir.
+        watchlist_rule = next((r for r in triggered_rules if r.code == "KPN-110"), None)
+        if triggered_rules and (risk_score >= settings.MODEL_THRESHOLD or watchlist_rule):
             # KPN-999 only restates the score; prefer the typology rule that explains why.
-            primary_rule = next(
+            primary_rule = watchlist_rule or next(
                 (r for r in triggered_rules if r.code != "KPN-999"), triggered_rules[0]
             )
             alert = Alert(
                 transaction_id=tx.id,
                 kpn_code=primary_rule.code,
                 kpn_description=primary_rule.description,
-                severity=_severity(risk_score),
+                severity=AlertSeverity.CRITICAL if watchlist_rule else _severity(risk_score),
                 shap_values=shap_values,
                 explanation=explanation,
                 status=AlertStatus.OPEN,
@@ -187,6 +194,12 @@ class AMLEngine:
             else:
                 r_bl = merged
         return s_bl, r_bl
+
+    async def _watchlist_hit(self, sender: str, receiver: str, db: AsyncSession) -> bool:
+        res = await db.execute(
+            select(WatchlistEntry.id).where(WatchlistEntry.iban.in_([sender, receiver])).limit(1)
+        )
+        return res.first() is not None
 
     async def _counterparty_alert_count(
         self, sender: str, receiver: str, db: AsyncSession

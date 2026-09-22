@@ -20,6 +20,7 @@ from app.core.database import AsyncSessionLocal
 from app.services.sliding_window import sliding_window
 from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
+from app.models.watchlist import WatchlistEntry
 from app.services.aml_engine import aml_engine
 from app.services.demo_manager import demo_manager
 
@@ -62,6 +63,10 @@ EXIT_IBANS = [
     "TR780015000444555666777001",
     "TR900046000555666777888001",
 ]
+
+# Senaryo kurulurken iç izleme listesine alınan çıkış hesabı: ÇIKIŞ-1'e giden
+# iki katmanlama transferi KPN-110'u model skorundan bağımsız tetikler.
+WATCHLISTED_EXIT_IBAN = EXIT_IBANS[0]
 
 # ── Demo adımları ─────────────────────────────────────────────────────────────
 
@@ -107,7 +112,8 @@ STEPS = [
         "title": "KPN-103 İstasyon Hesap — Para 12dk'da Çıkıyor",
         "description": "142.500 TL, gelişinden 12 dakika sonra ara hesaba EFT ile gönderildi; "
                         "oradan 3 dağıtım hesabına bölünüp 2 çıkış hesabına aktarıldı. "
-                        "Giriş/çıkış dengesi %4. KPN-103 İstasyon Hesap tetiklendi.",
+                        "Giriş/çıkış dengesi %4. KPN-103 İstasyon Hesap tetiklendi. "
+                        "Çıkış hesaplarından biri iç izleme listesinde: KPN-110.",
         "type": "critical",
         "icon": "arrow-right-left",
         "kpn": "KPN-103",
@@ -156,6 +162,21 @@ async def _ensure_account(db: AsyncSession, iban: str) -> Account:
         db.add(acct)
         await db.flush()
     return acct
+
+
+async def _ensure_watchlisted(db: AsyncSession, iban: str) -> None:
+    from sqlalchemy import select
+    found = (await db.execute(
+        select(WatchlistEntry.id).where(WatchlistEntry.iban == iban)
+    )).first()
+    if not found:
+        db.add(WatchlistEntry(
+            iban=iban,
+            list_name="İç izleme listesi",
+            reason="Demo senaryosu için listeye alınmış çıkış hesabı",
+            added_by="demo",
+        ))
+        await db.flush()
 
 
 async def _seed_background_traffic() -> int:
@@ -236,6 +257,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     await _ensure_account(db, RECIPIENT_IBAN)
     for iban in (*LAYER2_IBANS, *EXIT_IBANS):
         await _ensure_account(db, iban)
+    await _ensure_watchlisted(db, WATCHLISTED_EXIT_IBAN)
 
     await _seed_background_traffic()
     await asyncio.sleep(1.5)

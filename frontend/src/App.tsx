@@ -9,6 +9,7 @@ import AccountProfile from "@/pages/AccountProfile";
 import Analytics from "@/pages/Analytics";
 import ApiDocs from "@/pages/ApiDocs";
 import KpnGuide from "@/pages/KpnGuide";
+import WatchlistPage from "@/pages/WatchlistPage";
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="analytics" element={<Analytics />} />
           <Route path="api-docs" element={<ApiDocs />} />
           <Route path="kpn-guide" element={<KpnGuide />} />
+          <Route path="watchlist" element={<WatchlistPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

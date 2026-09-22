@@ -7,6 +7,7 @@ uçları accounts.py'de zaten var; burası onların ÜSTÜNE okuma katmanı ekle
 
 from __future__ import annotations
 
+from collections import deque
 from datetime import datetime
 from typing import Annotated, Any
 import uuid
@@ -20,6 +21,7 @@ from app.core.database import get_db
 from app.models.account import Account
 from app.models.alert import Alert, AlertStatus, Case
 from app.models.transaction import Transaction
+from app.models.watchlist import WatchlistEntry
 from app.schemas.alert import AlertRead
 from app.services.account_graph import get_cached_account_graph
 from app.services.case_narrative import build_primary_reason, build_shap_reasons
@@ -72,9 +74,10 @@ class AnalystNote(BaseModel):
 
 class SanctionsScreening(BaseModel):
     """
-    Yaptırım taraması DETERMİNİSTİK kural katmanıdır; XGBoost skoruna özellik
-    olarak girmez. Modül henüz yok — sözleşme bugün donduruluyor ki modül
-    geldiğinde frontend değişmesin.
+    İzleme listesi taraması DETERMİNİSTİK kural katmanıdır; XGBoost skoruna
+    özellik olarak girmez. Kaynak: IBAN bazlı iç izleme listesi (watchlist
+    tablosu). "hit": vakanın hesabı listede; "review": vaka ağında listede bir
+    hesap var; "clean": ikisi de yok.
     """
     status: str = "clean"           # "clean" | "hit" | "review"
     checked_lists: list[str] = Field(default_factory=list)
@@ -214,6 +217,47 @@ async def _load_case(case_id: uuid.UUID, db: AsyncSession) -> tuple[Case, Accoun
     if row is None:
         raise HTTPException(status_code=404, detail="Case not found")
     return row[0], row[1]
+
+
+async def _screen_watchlist(iban: str, graph: dict, db: AsyncSession) -> SanctionsScreening:
+    node_ids = {n["id"] for n in graph.get("nodes", [])} | {iban}
+    rows = (await db.execute(
+        select(WatchlistEntry).where(WatchlistEntry.iban.in_(node_ids))
+    )).scalars().all()
+    lists = (await db.execute(select(WatchlistEntry.list_name).distinct())).scalars().all()
+
+    # Vakanın hesabından her listeli hesaba kaç adım var (yönsüz).
+    adj: dict[str, set[str]] = {}
+    for link in graph.get("links", []):
+        adj.setdefault(link["source"], set()).add(link["target"])
+        adj.setdefault(link["target"], set()).add(link["source"])
+    dist = {iban: 0}
+    queue = deque([iban])
+    while queue:
+        cur = queue.popleft()
+        for nxt in adj.get(cur, ()):
+            if nxt not in dist:
+                dist[nxt] = dist[cur] + 1
+                queue.append(nxt)
+
+    matches = sorted(
+        (
+            {
+                "iban": r.iban,
+                "list_name": r.list_name,
+                "reason": r.reason,
+                "hops": dist.get(r.iban),
+                "relation": "hesabın kendisi" if r.iban == iban
+                else f"ağda, {dist[r.iban]} adım uzaklıkta" if r.iban in dist
+                else "ağda",
+                "added_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ),
+        key=lambda m: (m["hops"] is None, m["hops"] or 0),
+    )
+    status = "hit" if any(m["iban"] == iban for m in matches) else "review" if matches else "clean"
+    return SanctionsScreening(status=status, checked_lists=sorted(lists), matches=matches)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -440,8 +484,7 @@ async def get_case_detail(
         transaction_timeline=timeline,
         alerts=alerts,
         analyst_notes=_parse_notes(case.notes),
-        # Yaptırım modülü henüz yok — sözleşme sabit, değerler nötr.
-        sanctions_screening=SanctionsScreening(),
+        sanctions_screening=await _screen_watchlist(iban, graph, db),
         str_export_ready=False,
     )
 

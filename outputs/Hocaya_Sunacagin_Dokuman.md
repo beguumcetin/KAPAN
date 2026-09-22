@@ -76,6 +76,12 @@ Gelecek çalışma olarak üç adım planlıyoruz: (1) eğitim ve canlı skorlam
 
 Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli).
 
+### İzleme listesi taraması (KPN-110) — kapsam
+
+KAPAN, hesap (IBAN) bazlı bir iç izleme listesi taraması içerir. Listedeki bir hesap gönderen ya da alıcı olarak işleme girdiğinde KPN-110 tetiklenir ve alarm, model skorundan bağımsız olarak KRİTİK seviyede açılır; izleme listesi eşleşmesi zorunlu inceleme olduğu için skora bırakılmaz. Vaka dosyası, hesabın kendisi listedeyse "eşleşme", vaka ağında listeli bir hesap varsa kaç adım uzakta olduğuyla birlikte "incele" gösterir. Liste analist ekranından yönetilir ve demo senaryosunda çıkış hesaplarından biri listededir.
+
+Gerçek yaptırım listeleri (BM Güvenlik Konseyi, OFAC, AB, MASAK'ın malvarlığı dondurma listeleri) kişi ve kurumları isim, doğum tarihi ve uyruk üzerinden tanımlar; IBAN bu listelerde neredeyse hiç yer almaz. Sentetik veri setimizde hesap sahiplerinin kimlik bilgisi bulunmadığı için isim bazlı tarama yapılamaz, isim üretmek ise gerçek olmayan bir eşleşme uydurmak anlamına gelirdi. İsim bazlı taramayı — müşteri kimlik verisiyle birlikte bulanık eşleştirme, Türkçe karakter dönüşümü ve liste güncelleme süreciyle — gelecek çalışma olarak planlıyoruz; mevcut KPN-110 altyapısı bu eşleşmeleri aynı alarm yoluna bağlayacak şekilde kuruldu.
+
 ### Model kararları
 
 #7 (max_depth 2-3 + early stopping) denendi. CV'de anlamlı fark yok (0.0033, std 0.03 içinde), validation ve test'te #5 daha iyi, üstelik demo senaryosundaki ana vaka boşalıyordu. Kanıta dayanarak #5'te kalındı.
