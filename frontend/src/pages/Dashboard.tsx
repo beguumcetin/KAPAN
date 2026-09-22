@@ -11,9 +11,10 @@ import { api } from "@/lib/api";
 import { CHART, RISK_LABEL_TR, riskLevel } from "@/lib/riskPalette";
 import { fetchWithFallback } from "@/lib/fetchWithFallback";
 import { toDashboardView, toTimeseriesViews, toTransactionViews } from "@/lib/adapters";
-import { mockDashboardStats, mockTimeseries, mockTransactions } from "@/lib/mockData";
+import { mockDashboardStats, mockTransactions } from "@/lib/mockData";
 import { emptyDashboardView } from "@/lib/emptyViews";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,7 +77,8 @@ export default function Dashboard() {
       fetchWithFallback(
         "analytics/timeseries",
         async () => toTimeseriesViews(await api.getTimeseries(24)),
-        { fallback: mockTimeseries, emptyValue: [] },
+        // Uydurma yedek yok: API'ye ulaşılamazsa grafik hata gösterir.
+        { fallback: [], emptyValue: [] },
       ),
     refetchInterval: 30_000,
   });
@@ -157,6 +159,14 @@ export default function Dashboard() {
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle>24 Saatlik Risk Trendi</CardTitle></CardHeader>
           <CardContent>
+            {timeseries?.source === "mock" ? (
+              <ErrorState
+                title="Risk trendi yüklenemedi"
+                detail={timeseries.error ?? "API'ye ulaşılamadı."}
+              />
+            ) : tsData.length === 0 ? (
+              <EmptyState title="Son 24 saatte işlem yok" hint="Grafik yalnız gerçek işlemlerden çizilir." />
+            ) : (
             <ResponsiveContainer width="100%" height={200}>
               <AreaChart data={tsData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                 <defs>
@@ -181,6 +191,7 @@ export default function Dashboard() {
                 <Area yAxisId="left" type="monotone" dataKey="risk" stroke={CHART.accent} fill="url(#riskGrad)" strokeWidth={2} name="Risk %" />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -8,7 +8,6 @@ import type {
   DashboardView,
   NetworkGraphView,
   ShadowComparisonView,
-  TimeseriesPointView,
   TransactionView,
 } from "@/types/view";
 
@@ -50,13 +49,6 @@ export const mockDashboardStats: DashboardView = {
   ],
   model_auc: 0.9569,
 };
-
-export const mockTimeseries: TimeseriesPointView[] = Array.from({ length: 24 }, (_, i) => ({
-  bucket: new Date(Date.now() - (23 - i) * 3_600_000).toISOString(),
-  tx_count: Math.floor(40 + Math.random() * 80),
-  avg_risk: parseFloat((0.1 + Math.random() * 0.35).toFixed(3)),
-  volume: Math.floor(1_000_000 + Math.random() * 4_000_000),
-}));
 
 export const mockTransactions: TransactionView[] = [
   { id: "tx-001", sender_iban: MOCK_IBANS.MULE_1, receiver_iban: MOCK_IBANS.STATION, amount: 48_500, channel: "EFT",    risk_score: 0.94, kpn_codes: ["KPN-104","KPN-101"], severity: "CRITICAL", created_at: ago(2)  },
