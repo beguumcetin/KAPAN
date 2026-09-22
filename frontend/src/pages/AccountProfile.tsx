@@ -26,7 +26,7 @@ import ShapWaterfall from "@/components/ShapWaterfall";
 import NetworkGraph from "@/components/NetworkGraph";
 import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
 import { CHART, RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
-import { mockAlerts, mockTransactions } from "@/lib/mockData";
+import { mockAlerts } from "@/lib/mockData";
 
 function WatchlistToggle({ iban }: { iban: string }) {
   const queryClient = useQueryClient();
@@ -89,7 +89,8 @@ export default function AccountProfile() {
         "transactions",
         async () =>
           toTransactionViews(await api.listTransactions({ sender_iban: iban!, size: "6" })),
-        { fallback: mockTransactions.slice(0, 6), emptyValue: [] },
+        // Uydurma yedek yok: API'ye ulaşılamazsa hata gösterilir.
+        { fallback: [], emptyValue: [] },
       ),
     enabled: !!iban,
   });
@@ -266,7 +267,12 @@ export default function AccountProfile() {
           <Card>
             <CardHeader><CardTitle>Son İşlemler</CardTitle></CardHeader>
             <CardContent>
-              {transactions.length === 0 ? (
+              {txResult?.source === "mock" ? (
+                <ErrorState
+                  title="İşlemler yüklenemedi"
+                  detail={txResult.error ?? "API'ye ulaşılamadı."}
+                />
+              ) : transactions.length === 0 ? (
                 <EmptyState
                   title="İşlem yok"
                   hint="Bu hesaptan gönderilen kayıt bulunamadı. Demo senaryosunu başlatabilirsiniz."

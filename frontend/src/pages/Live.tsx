@@ -9,8 +9,8 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import ShapWaterfall from "@/components/ShapWaterfall";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { mockTransactions } from "@/lib/mockData";
 import { api } from "@/lib/api";
 import { fetchWithFallback } from "@/lib/fetchWithFallback";
 import { toTransactionViews, toAlertViews } from "@/lib/adapters";
@@ -40,7 +40,8 @@ export default function Live() {
         "transactions",
         async () =>
           toTransactionViews(await api.listTransactions({ size: "50", order: "desc" })),
-        { fallback: mockTransactions, emptyValue: [] },
+        // Uydurma yedek yok: API'ye ulaşılamazsa hata gösterilir.
+        { fallback: [], emptyValue: [] },
       ),
     refetchInterval: 3_000,
   });
@@ -101,7 +102,13 @@ export default function Live() {
         </div>
 
         {/* Table */}
-        {txPage?.isEmpty ? (
+        {txPage?.source === "mock" ? (
+          <ErrorState
+            title="İşlem akışı yüklenemedi"
+            detail={txPage.error ?? "API'ye ulaşılamadı."}
+            className="flex-1"
+          />
+        ) : txPage?.isEmpty ? (
           <EmptyState
             title="Henüz işlem yok"
             hint="API çalışıyor ancak veritabanında kayıt yok. Demo senaryosunu başlatın veya simülasyon çalıştırın."
