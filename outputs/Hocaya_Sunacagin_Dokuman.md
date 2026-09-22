@@ -96,10 +96,10 @@ Daha sade bir model yapılandırması (derinlik 2-3 + erken durdurma) denendi. C
 
 ## ✅ STATUS
 
-- Faz 1 (Güvenlik): 9/9 ✅
+- Faz 1 (Güvenlik): 7/9 ✅ — API anahtarı ve Docker sertleştirmesi yerel demo kurulumu için bilinçli olarak atlandı; bir hata yanıtında sunucu dosya yolunun gösterilmesi açık
 - Faz 2 (Model): ✅ Canlı sistemle aynı özelliklerle yeniden eğitildi (test AP 0.7528, ROC-AUC 0.9569)
 - Faz 3 (Backend ve demo): 6/11 ✅ — deterministik demo, vaka kapsamı (gelen ve giden işlemler), gerçek sonuçlardan üretilen demo metinleri; açık: KPN-106/107 uç durumları, eşzamanlılık kilidi ve 3 ertelenmiş madde
-- Faz 5 (Docs): 4/4 ✅
+- Faz 5 (Dokümantasyon): devam ediyor — README metrikleri ve sınırlamalar bölümü güncellendi; eğitim betiği açıklaması, alert sayım tanımı ve prova kontrol listesi eksik
 
 **Durum (22 Eylül 2026):** Demo deterministik ve uçtan uca doğrulandı; 12 otomatik backend testi geçiyor.
 

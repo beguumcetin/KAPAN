@@ -25,14 +25,14 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 ## FAZ 1 — Güvenlik (jüri öncesi)
 
 - [x] **T1.1 Girdi doğrulama** ✓ — IBAN `^TR\d{24}$`, amount `le=1e9`, timestamp 2000-2100
-- [x] **T1.2 Hata mesajı gizleme** ✓ — `analytics.py:256` exception metin kaldırıldı
+- [x] **T1.2 Hata mesajı gizleme** ✓ (kısmi) — genel exception metni kaldırıldı; ancak /analytics/model-metrics 503 yanıtı hâlâ sunucudaki metrics.json yolunu gösteriyor
 - [x] **T1.3 Production uçları** ✓ — `/docs`, `/demo`, `/simulation` `ENVIRONMENT != production` koşuluyla
 - [x] **T1.4 API-key middleware** — atlandı (localhost güvenli)
 - [x] **T1.5 Docker sertleştirme** — atlandı (SQLite, Docker yok)
 - [x] **T1.6 nginx güvenlik** ✓ — X-Content-Type-Options, X-Frame-Options, CSP; WS: location.host
 - [x] **T1.7 WebSocket origin** ✓ — /ws/demo ALLOWED_ORIGINS kontrolü
-- [x] **T1.8 Pickle kaldır** ✓ — explainer.load her startup'ta TreeExplainer üretir
-- [x] **T1.9 Git temizliği** ✓ — .gitignore: __pycache__, *.db, *.pkl, node_modules, dist
+- [x] **T1.8 Pickle kaldır** ✓ — explainer.load her startup'ta TreeExplainer üretir (not: ml_engine, JSON model yüklenemezse xgboost_model.pkl yedeğine düşüyor)
+- [x] **T1.9 Git temizliği** ✓ — .gitignore kuralları + önceden izlenen DB, node_modules, __pycache__ ve dist/index.html takipten çıkarıldı (edca835, 2de10f9, f0c03f7)
 
 ## FAZ 2 — Model (en kritik)
 
@@ -66,10 +66,10 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 ## FAZ 5 — Dokümantasyon ve sunum
 
-- [ ] **T5.1 Yanlış yorumları düzelt** — `graph_engine` "çıkarılanlar", `train.py` docstring.
-- [ ] **T5.2 README** — kesin metrikler, özellik sayısı, güvenlik notu, test komutu.
-- [ ] **T5.3 Sınırlamalar bölümü** — sentetik veri, (düzeltilmediyse) train/serve farkı, alert sayımı tanımı.
-- [ ] **T5.4 Prova kontrol listesi** — temiz DB → demo → Kanban → sabit vaka → karar; süre ölçümü.
+- [ ] **T5.1 Yanlış yorumları düzelt** — `graph_engine` "çıkarılanlar", `train.py` docstring. (açık: train.py docstring hâlâ "35 feature, vektörize, 5-fold CV" diyor)
+- [ ] **T5.2 README** — kesin metrikler, özellik sayısı, güvenlik notu, test komutu. (kısmi: metrikler/özellik/KPN tablosu/test komutu ✓ 37e173d; README var olmayan backend/.env.example dosyasını kopyalatıyor, güvenlik notu yalnız IBAN maskesi satırı)
+- [ ] **T5.3 Sınırlamalar bölümü** — sentetik veri, (düzeltilmediyse) train/serve farkı, alert sayımı tanımı. (kısmi: sentetik veri + train/serve (düzeltildi) jüri dokümanında ✓; alert sayım tanımı — işlem başına en çok bir alert — hiçbir dokümanda yok)
+- [ ] **T5.4 Prova kontrol listesi** — temiz DB → demo → Kanban → sabit vaka → karar; süre ölçümü. (açık: dosya olarak yok)
 
 ## İLERİDE (üretim)
 
