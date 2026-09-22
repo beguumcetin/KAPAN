@@ -55,7 +55,9 @@ class SlidingWindowManager:
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
-    async def add_transaction(self, tx: dict[str, Any]) -> None:
+    async def add_transaction(
+        self, tx: dict[str, Any], *, as_of: datetime | None = None
+    ) -> None:
         ts = tx.get("timestamp")
         if isinstance(ts, datetime):
             score = ts.timestamp()
@@ -83,11 +85,12 @@ class SlidingWindowManager:
         if self._use_local:
             for iban in ibans:
                 self._local[iban].append(entry)
-                self._evict_local(iban)
+                self._evict_local(iban, as_of=as_of)
             return
 
         payload = json.dumps(entry)
-        cutoff = time.time() - WINDOW_TTL
+        reference = as_of or datetime.utcnow()
+        cutoff = reference.timestamp() - WINDOW_TTL
         for iban in ibans:
             key = f"{KEY_PREFIX}{iban}"
             try:
@@ -100,25 +103,32 @@ class SlidingWindowManager:
             except Exception as exc:
                 logger.error("Redis write failed: %s — buffering locally.", exc)
                 self._local[iban].append(entry)
-                self._evict_local(iban)
+                self._evict_local(iban, as_of=as_of)
 
     # ── Read ──────────────────────────────────────────────────────────────────
 
     async def get_window(
-        self, account_id: str, hours: int = settings.SLIDING_WINDOW_HOURS
+        self,
+        account_id: str,
+        hours: int = settings.SLIDING_WINDOW_HOURS,
+        *,
+        as_of: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        cutoff_score = time.time() - hours * 3600
+        reference = as_of or datetime.utcnow()
+        cutoff_score = reference.timestamp() - hours * 3600
 
         if self._use_local:
-            cutoff_dt = datetime.utcnow() - timedelta(hours=hours)
+            cutoff_dt = reference - timedelta(hours=hours)
             return [
                 e for e in self._local.get(account_id, [])
-                if self._parse_dt(e["timestamp"]) >= cutoff_dt
+                if cutoff_dt <= self._parse_dt(e["timestamp"]) <= reference
             ]
 
         key = f"{KEY_PREFIX}{account_id}"
         try:
-            members = await self._redis.zrangebyscore(key, cutoff_score, "+inf")
+            members = await self._redis.zrangebyscore(
+                key, cutoff_score, reference.timestamp()
+            )
             results: list[dict] = []
             for m in members:
                 try:
@@ -130,35 +140,41 @@ class SlidingWindowManager:
             return results
         except Exception as exc:
             logger.error("Redis read failed: %s", exc)
-            cutoff_dt = datetime.utcnow() - timedelta(hours=hours)
+            cutoff_dt = reference - timedelta(hours=hours)
             return [
                 e for e in self._local.get(account_id, [])
-                if self._parse_dt(e["timestamp"]) >= cutoff_dt
+                if cutoff_dt <= self._parse_dt(e["timestamp"]) <= reference
             ]
 
     async def get_all_recent(
-        self, hours: int = settings.SLIDING_WINDOW_HOURS
+        self,
+        hours: int = settings.SLIDING_WINDOW_HOURS,
+        *,
+        as_of: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """
         All transactions across all accounts in the window — for graph rebuild.
         Kayıtlar iki anahtara birden yazıldığı için burada tekilleştirilir.
         """
-        cutoff_score = time.time() - hours * 3600
+        reference = as_of or datetime.utcnow()
+        cutoff_score = reference.timestamp() - hours * 3600
 
         if self._use_local:
-            cutoff_dt = datetime.utcnow() - timedelta(hours=hours)
+            cutoff_dt = reference - timedelta(hours=hours)
             return _dedupe([
                 {**e, "timestamp": self._parse_dt(e["timestamp"])}
                 for entries in self._local.values()
                 for e in entries
-                if self._parse_dt(e["timestamp"]) >= cutoff_dt
+                if cutoff_dt <= self._parse_dt(e["timestamp"]) <= reference
             ])
 
         try:
             keys = await self._redis.keys(f"{KEY_PREFIX}*")
             results: list[dict] = []
             for key in keys:
-                members = await self._redis.zrangebyscore(key, cutoff_score, "+inf")
+                members = await self._redis.zrangebyscore(
+                    key, cutoff_score, reference.timestamp()
+                )
                 for m in members:
                     try:
                         entry = json.loads(m)
@@ -173,11 +189,21 @@ class SlidingWindowManager:
 
     # ── Cleanup ───────────────────────────────────────────────────────────────
 
-    def _evict_local(self, iban: str) -> None:
-        cutoff = datetime.utcnow() - timedelta(hours=settings.SLIDING_WINDOW_HOURS + 1)
+    async def clear_accounts(self, account_ids: list[str] | tuple[str, ...]) -> None:
+        """Clear only selected rolling-window keys for deterministic replays."""
+        for account_id in account_ids:
+            self._local.pop(account_id, None)
+        if self._redis and not self._use_local:
+            keys = [f"{KEY_PREFIX}{account_id}" for account_id in account_ids]
+            if keys:
+                await self._redis.delete(*keys)
+
+    def _evict_local(self, iban: str, *, as_of: datetime | None = None) -> None:
+        reference = as_of or datetime.utcnow()
+        cutoff = reference - timedelta(hours=settings.SLIDING_WINDOW_HOURS + 1)
         self._local[iban] = [
             e for e in self._local[iban]
-            if self._parse_dt(e["timestamp"]) >= cutoff
+            if cutoff <= self._parse_dt(e["timestamp"]) <= reference
         ]
 
     @staticmethod

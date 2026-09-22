@@ -73,6 +73,8 @@ class AMLEngine:
         self,
         tx: Transaction,
         db: AsyncSession,
+        *,
+        window_as_of: datetime | None = None,
     ) -> AnalysisResult:
         tx_dict = {
             "sender_iban": tx.sender_iban,
@@ -83,11 +85,11 @@ class AMLEngine:
         }
 
         # 1. Add to sliding window
-        await sliding_window.add_transaction(tx_dict)
+        await sliding_window.add_transaction(tx_dict, as_of=window_as_of)
 
         # 2. Fetch window & rebuild graph
-        window = await sliding_window.get_window(tx.sender_iban)
-        all_recent = await sliding_window.get_all_recent()
+        window = await sliding_window.get_window(tx.sender_iban, as_of=window_as_of)
+        all_recent = await sliding_window.get_all_recent(as_of=window_as_of)
         graph_engine.update_graph(all_recent)
 
         # 3. Fetch account baselines & risk context

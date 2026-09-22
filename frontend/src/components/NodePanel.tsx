@@ -66,7 +66,11 @@ export default function NodePanel({ node, onClose }: { node: GraphNode; onClose:
             <ExternalLink size={14} />
             Hesap Profilini Aç
           </Button>
-          <Button variant="danger" className="w-full">
+          <Button
+            variant="danger"
+            className="w-full"
+            onClick={() => window.alert("Bu özellik demo kapsamında değildir.")}
+          >
             <Lock size={14} />
             Hesabı Kilitle (Case Aç)
           </Button>

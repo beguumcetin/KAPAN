@@ -43,17 +43,6 @@ const TYPE_STYLES: Record<string, { border: string; bg: string; icon: string; do
 
 const FALLBACK_STYLE = { border: "border-slate-700", bg: "bg-slate-800", icon: "text-slate-400", dot: "bg-slate-400" };
 
-const LOCAL_STEPS: DemoStep[] = [
-  { step: 1, total_steps: 8, type: "setup",         icon: "user-check",       title: "Normal Hesap Geçmişi",             description: "Ahmet Yılmaz — 3 aylık temiz geçmiş yüklendi. 42 işlem, ortalama 2.100 TL.",                   elapsed_ms: 0     },
-  { step: 2, total_steps: 8, type: "warning",       icon: "alert-triangle",   title: "Dolandırıcı Ağı Kuruluyor",        description: "8 farklı hesap aynı gün küçük transferler başlatıyor. Her biri 9.000–9.900 TL.",                  elapsed_ms: 120   },
-  { step: 3, total_steps: 8, type: "alert",         icon: "zap",              title: "KPN-104 Smurfing Tespiti",         description: "8 hesaptan 12 dakikada 76.000 TL. 50k eşiğinin altında bölünmüş.", kpn: "KPN-104", risk_score: 0.89, elapsed_ms: 420  },
-  { step: 4, total_steps: 8, type: "critical",      icon: "moon",             title: "Gece 03:12 — Büyük Transfer",      description: "Offshore hesaptan 142.500 TL gece 03:12'de geldi. KPN-101 tetiklendi.", kpn: "KPN-101", risk_score: 0.96, elapsed_ms: 890  },
-  { step: 5, total_steps: 8, type: "critical",      icon: "arrow-right-left", title: "KPN-103 İstasyon — 12dk'da Çıkış", description: "142.500 TL, 12 dakika sonra yabancı alıcıya EFT. Giriş/çıkış dengesi %4.", kpn: "KPN-103", risk_score: 0.97, elapsed_ms: 1200 },
-  { step: 6, total_steps: 8, type: "detection",     icon: "shield-alert",     title: "KAPAN Tespiti — 0.3 Saniye",       description: "KPN-101 + KPN-103 + KPN-104 + KPN-999 eş zamanlı. Risk: 0.993 — KRİTİK.", kpn: "KPN-999", risk_score: 0.993, elapsed_ms: 312 },
-  { step: 7, total_steps: 8, type: "alert_created", icon: "bell-ring",        title: "HIGH PRIORITY Alert Oluşturuldu",  description: "8→1→1 yıldız topolojisi tespit edildi (KPN-102). Analist dashboard'a iletildi.",               elapsed_ms: 1850  },
-  { step: 8, total_steps: 8, type: "closed",        icon: "check-circle",     title: "Analist Kararı — MASAK'a Bildir",  description: "Analist onayı: Şüpheli — MASAK'a bildirim yapıldı. Case kapatıldı.",                           elapsed_ms: 47000 },
-];
-
 function StepCard({ step, active }: { step: DemoStep; active: boolean }) {
   const s = TYPE_STYLES[step.type] ?? FALLBACK_STYLE;
   const Icon = STEP_ICONS[step.icon ?? "zap"] ?? Zap;
@@ -100,10 +89,12 @@ export default function DemoModal({ onClose }: DemoModalProps) {
   const [steps, setSteps]           = useState<DemoStep[]>([]);
   const [activeStep, setActiveStep] = useState(0);
   const [detectionMs, setDetectionMs] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const wsRef      = useRef<WebSocket | null>(null);
   const scrollRef  = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
+  const receivedStepRef = useRef(false);
   const timerIds   = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   // Cleanup on unmount — setState ÇAĞIRMIYORUZ (StrictMode crash'ini önler)
@@ -122,6 +113,7 @@ export default function DemoModal({ onClose }: DemoModalProps) {
 
   const addStep = useCallback((step: DemoStep) => {
     console.log(`[DemoModal] addStep step=${step.step} type=${step.type}`);
+    receivedStepRef.current = true;
     if (step.type === "complete") {
       const dms = typeof step.data?.detection_ms === "number" ? (step.data.detection_ms as number) : null;
       if (dms) setDetectionMs(dms);
@@ -137,31 +129,18 @@ export default function DemoModal({ onClose }: DemoModalProps) {
       const dms =
         typeof step.data?.detection_ms === "number"
           ? (step.data.detection_ms as number)
-          : (step.elapsed_ms ?? 312);
+          : (step.elapsed_ms ?? null);
       setDetectionMs(dms);
     }
     const id = setTimeout(scrollToBottom, 120);
     timerIds.current.push(id);
   }, [scrollToBottom]);
 
-  const runLocalSimulation = useCallback(() => {
-    if (startedRef.current) {
-      console.log("[DemoModal] runLocalSimulation: guard — zaten başladı");
-      return;
-    }
-    startedRef.current = true;
-    console.log("[DemoModal] runLocalSimulation başlatıldı");
-    LOCAL_STEPS.forEach((step, i) => {
-      const id = setTimeout(() => {
-        addStep(step);
-        if (i === LOCAL_STEPS.length - 1) {
-          setDetectionMs((prev) => prev ?? 312);
-          setPhase("done");
-        }
-      }, (i + 1) * 1800);
-      timerIds.current.push(id);
-    });
-  }, [addStep]);
+  const showConnectionError = useCallback(() => {
+    if (receivedStepRef.current) return;
+    setErrorMessage("Canlı demo servisine bağlanılamadı. Uydurma sonuç gösterilmedi; backend bağlantısını kontrol edip tekrar deneyin.");
+    setPhase("intro");
+  }, []);
 
   const startDemo = useCallback(async () => {
     console.log("[DemoModal] startDemo başladı");
@@ -169,7 +148,9 @@ export default function DemoModal({ onClose }: DemoModalProps) {
     setSteps([]);
     setActiveStep(0);
     setDetectionMs(null);
+    setErrorMessage(null);
     startedRef.current = false;
+    receivedStepRef.current = false;
 
     const wsUrl = `ws://${window.location.host}/ws/demo`;
     console.log("[DemoModal] WS bağlanıyor:", wsUrl);
@@ -196,16 +177,16 @@ export default function DemoModal({ onClose }: DemoModalProps) {
 
       ws.onerror = (ev) => {
         console.error("[DemoModal] WS onerror:", ev);
-        runLocalSimulation();
+        showConnectionError();
       };
 
       ws.onclose = (ev) => {
         console.log("[DemoModal] WS onclose wasClean=", ev.wasClean, "code=", ev.code);
-        if (!ev.wasClean) runLocalSimulation();
+        if (!ev.wasClean) showConnectionError();
       };
     } catch (err) {
       console.error("[DemoModal] WS constructor hatası:", err);
-      runLocalSimulation();
+      showConnectionError();
     }
 
     try {
@@ -213,9 +194,9 @@ export default function DemoModal({ onClose }: DemoModalProps) {
       console.log("[DemoModal] fetch status:", res.status);
     } catch (err) {
       console.error("[DemoModal] fetch hatası:", err);
-      runLocalSimulation();
+      showConnectionError();
     }
-  }, [addStep, runLocalSimulation]);
+  }, [addStep, showConnectionError]);
 
   const handleReplay = useCallback(() => {
     timerIds.current.forEach(clearTimeout);
@@ -223,13 +204,16 @@ export default function DemoModal({ onClose }: DemoModalProps) {
     wsRef.current?.close();
     wsRef.current = null;
     startedRef.current = false;
+    receivedStepRef.current = false;
     setPhase("intro");
     setSteps([]);
     setActiveStep(0);
     setDetectionMs(null);
+    setErrorMessage(null);
   }, []);
 
-  const progress = Math.min((activeStep / LOCAL_STEPS.length) * 100, 100);
+  const totalSteps = steps[0]?.total_steps ?? 8;
+  const progress = Math.min((activeStep / totalSteps) * 100, 100);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -264,9 +248,9 @@ export default function DemoModal({ onClose }: DemoModalProps) {
               </div>
               <div className="grid grid-cols-3 gap-3 text-sm">
                 {[
-                  { label: "KPN Kuralları", value: "4 Tetiklenecek" },
-                  { label: "Hesap Sayısı",  value: "11 Hesap"       },
-                  { label: "Tespit Süresi", value: "0.3 Saniye"     },
+                  { label: "KPN Kuralları", value: "Canlı motor" },
+                  { label: "Risk Skoru",    value: "Model çıktısı" },
+                  { label: "Tespit Süresi", value: "Canlı ölçüm" },
                 ].map(({ label, value }) => (
                   <div key={label} className="rounded-xl bg-slate-900 border border-slate-800 p-3">
                     <p className="text-slate-500 text-xs">{label}</p>
@@ -274,6 +258,11 @@ export default function DemoModal({ onClose }: DemoModalProps) {
                   </div>
                 ))}
               </div>
+              {errorMessage && (
+                <p className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-xs text-danger">
+                  {errorMessage}
+                </p>
+              )}
             </div>
           )}
 
@@ -313,7 +302,7 @@ export default function DemoModal({ onClose }: DemoModalProps) {
                   style={{ width: `${progress}%` }}
                 />
               </div>
-              <span className="text-xs text-slate-500 tabular-nums">{activeStep}/{LOCAL_STEPS.length}</span>
+              <span className="text-xs text-slate-500 tabular-nums">{activeStep}/{totalSteps}</span>
             </div>
           )}
 

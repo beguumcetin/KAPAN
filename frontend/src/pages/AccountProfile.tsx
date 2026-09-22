@@ -160,7 +160,11 @@ export default function AccountProfile() {
             Network Grafiği
           </Button>
           {iban && <WatchlistToggle iban={iban} />}
-          <Button variant="danger" size="sm">
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => window.alert("Bu özellik demo kapsamında değildir.")}
+          >
             <Lock size={14} />
             Kilitle
           </Button>
