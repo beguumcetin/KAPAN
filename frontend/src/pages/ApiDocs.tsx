@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Play, Copy, Check, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
 const BASE = "http://localhost:8000";
@@ -270,6 +272,13 @@ function EndpointRow({ ep }: { ep: Endpoint }) {
 }
 
 export default function ApiDocs() {
+  // Eşik sabit yazılmıyor: canlı alarm kapısının kullandığı değer API'den okunuyor.
+  const { data: metrics } = useQuery({
+    queryKey: ["model-metrics"],
+    queryFn: () => api.getModelMetrics(),
+    retry: false,
+  });
+  const threshold = metrics ? metrics.model_threshold.toFixed(2) : null;
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(["İşlem Analizi"]));
 
   const toggle = (g: string) => setOpenGroups((s) => {
@@ -304,7 +313,7 @@ export default function ApiDocs() {
           <div className="grid md:grid-cols-3 gap-4 text-sm">
             {[
               { step: "1", title: "İşlem Gönder", code: "POST /api/v1/transactions/analyze", desc: "Her işlemi gerçek zamanlı analiz için gönderin." },
-              { step: "2", title: "Risk Skoru Al", code: "risk_score: 0-1, severity: LOW..CRITICAL", desc: "0.75 üzeri otomatik alert oluşturur ve analist paneline düşer." },
+              { step: "2", title: "Risk Skoru Al", code: "risk_score: 0-1, severity: LOW..CRITICAL", desc: `Skor ${threshold ?? "üretim eşiğini"}${threshold ? " eşiğini" : ""} aşıp en az bir KPN kuralı tetiklendiğinde alert oluşur ve analist paneline düşer. İzleme listesi eşleşmesi (KPN-110) skordan bağımsız KRİTİK alert açar.` },
               { step: "3", title: "WebSocket ile İzle", code: "ws://host:8000/ws/demo", desc: "Gerçek zamanlı event stream için WebSocket bağlantısı kurun." },
             ].map(({ step, title, code, desc }) => (
               <div key={step} className="rounded-xl bg-slate-800 p-4 space-y-2">

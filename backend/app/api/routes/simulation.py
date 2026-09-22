@@ -18,6 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
@@ -156,7 +157,7 @@ async def run_simulation(
             result = await aml_engine.analyze_transaction(tx, db)
             total_risk += result.risk_score
             alerts_created += len(result.alert_ids)
-            if result.risk_score >= 0.75:
+            if result.risk_score >= settings.MODEL_THRESHOLD:
                 flagged_ibans.add(tx.sender_iban)
         except Exception as exc:
             # Tek bir işlemin analizi simülasyonun tamamını durdurmasın, ama

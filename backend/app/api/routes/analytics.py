@@ -111,6 +111,9 @@ class ModelMetricsResponse(BaseModel):
     roc_auc: float
     avg_precision: float
     cv_avg_precision: float | None
+    # Canlı alarm kapısının kullandığı eşik (settings.MODEL_THRESHOLD). Normalde
+    # threshold_selection'daki seçilen eşiktir; ortam değişkeniyle ezilebilir.
+    model_threshold: float
     cv_avg_precision_std: float | None = None
     cv_strategy: str | None = None
     cv_fold_scores: list[float] | None = None
@@ -232,7 +235,7 @@ async def get_timeseries(
         b["count"] += 1
         b["volume"] += amount
         b["risk_sum"] += risk
-        if risk >= 0.75:
+        if risk >= settings.MODEL_THRESHOLD:
             b["flagged"] += 1
 
     return [
@@ -285,6 +288,7 @@ async def get_model_metrics() -> ModelMetricsResponse:
         roc_auc=float(raw["roc_auc"]),
         avg_precision=float(raw["avg_precision"]),
         cv_avg_precision=raw.get("cv_avg_precision"),
+        model_threshold=settings.MODEL_THRESHOLD,
         cv_avg_precision_std=raw.get("cv_avg_precision_std"),
         cv_strategy=raw.get("cv_strategy"),
         cv_fold_scores=raw.get("cv_fold_scores"),
@@ -315,7 +319,10 @@ async def get_model_metrics() -> ModelMetricsResponse:
 async def get_shadow_comparison(
     db: Annotated[AsyncSession, Depends(get_db)],
     hours: int = Query(default=24, ge=1, le=168),
-    threshold: float = Query(default=0.75, ge=0.0, le=1.0),
+    threshold: float | None = Query(
+        default=None, ge=0.0, le=1.0,
+        description="Boş bırakılırsa üretim eşiği (settings.MODEL_THRESHOLD) kullanılır.",
+    ),
 ) -> ShadowComparison:
     """
     ML modelinin kararlarını deterministik kural motoruyla karşılaştırır.
@@ -323,9 +330,11 @@ async def get_shadow_comparison(
 
     **Örnek curl:**
     ```bash
-    curl "http://localhost:8000/api/v1/analytics/shadow-comparison?hours=24&threshold=0.75"
+    curl "http://localhost:8000/api/v1/analytics/shadow-comparison?hours=24"
     ```
     """
+    if threshold is None:
+        threshold = settings.MODEL_THRESHOLD
     cutoff = datetime.utcnow() - timedelta(hours=hours)
     res = await db.execute(
         select(Transaction.id, Transaction.amount, Transaction.timestamp,

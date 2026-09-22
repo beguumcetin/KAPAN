@@ -46,7 +46,7 @@ export default function Analytics() {
     : null;
 
   const selection = metrics?.threshold_selection ?? null;
-  const prodThreshold = selection?.selected.threshold ?? null;
+  const prodThreshold = metrics?.model_threshold ?? selection?.selected.threshold ?? null;
 
   const curveMissing =
     "Eğri noktaları metrics.json'da yok. `python -m model.evaluate` çalıştırın.";

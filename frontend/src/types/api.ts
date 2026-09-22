@@ -461,6 +461,8 @@ export interface ModelMetrics {
   roc_auc: number;
   avg_precision: number;
   cv_avg_precision: number | null;
+  /** Canlı alarm kapısının eşiği (settings.MODEL_THRESHOLD). */
+  model_threshold: number;
   cv_avg_precision_std: number | null;
   /** ör. "TimeSeriesSplit(n_splits=5)" */
   cv_strategy: string | null;

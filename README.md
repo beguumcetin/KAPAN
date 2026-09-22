@@ -11,19 +11,21 @@ KAPAN, gerçek zamanlı işlem akışları üzerinde **24 özellik çıkarımı*
 Özellikler, canlı API ile **aynı** tanımla üretilir: işlemin anında biten 24 saatlik
 pencere, o pencereden kurulan graf. Aşağıdaki rakamlar bu yolla ölçülmüştür.
 
-| Metrik | Train | Validation | Test |
-|--------|-------|------------|------|
-| **Avg Precision** | — | 0.7923 | **0.7470** |
-| **ROC-AUC** | — | 0.9602 | 0.9529 |
-| **Precision (eşik 0.75)** | — | — | 0.946 |
-| **Recall (eşik 0.75)** | — | — | 0.528 |
-| **N örnekler** | 69,370 | 14,865 | 14,866 |
-| **Pozitif oranı** | 2.11% | 2.27% | 2.02% |
+| Metrik | Validation | Test |
+|--------|------------|------|
+| **Avg Precision** | 0.7948 | **0.7528** |
+| **ROC-AUC** | 0.9625 | 0.9569 |
+| **Precision (eşik 0.55)** | 0.906 | 0.897 |
+| **Recall (eşik 0.55)** | 0.632 | 0.608 |
+| **N örnekler** | 14,865 | 14,866 |
+| **Pozitif oranı** | 2.27% | 2.02% |
 
-CV avg precision (5-fold): 0.8030
+Eğitim kümesi: 69,370 örnek, pozitif oranı 2.11%.
+CV avg precision (TimeSeriesSplit(n_splits=5)): 0.7443 ± 0.0325
 
+**Karar eşiği:** 0.55 — yalnız validation katında seçildi (precision >= 0.9 kısıtı altında en yüksek recall); backend bunu `model/artifacts/metrics.json`'dan okur (`MODEL_THRESHOLD` ortam değişkeniyle ezilebilir).
 **Özellik sayısı:** 24
-**Eğitim**: XGBoost GridSearchCV (5-fold), yeniden örnekleme yok (`scale_pos_weight=1`)
+**Eğitim**: XGBoost GridSearchCV (TimeSeriesSplit(n_splits=5)), max_depth 4, 300 ağaç, yeniden örnekleme yok (`scale_pos_weight=1`)
 **Temporal split**: %70 train, %15 val, %15 test
 
 ## Mimari
@@ -163,18 +165,20 @@ pytest tests/ -v
 
 ## KPN Tipoloji Kodları
 
-| Kod    | Açıklama                                          |
-|--------|---------------------------------------------------|
-| KPN-01 | Eşik değer yakınlığı (structuring)                |
-| KPN-02 | Hız anomalisi (velocity burst)                    |
-| KPN-03 | Para katırı — yıldız topolojisi                   |
-| KPN-04 | Şelaleleme (layering) zinciri                     |
-| KPN-05 | Gece saati + yüksek tutar                         |
-| KPN-06 | Davranışsal sapma                                 |
-| KPN-07 | Yüksek riskli karşı taraf                         |
-| KPN-08 | Transit hub (yüksek ağ merkeziliği)               |
-| KPN-09 | Smurfing (çok sayıda küçük işlem)                 |
-| KPN-10 | Yuvarlak tutar serisi                             |
+| Kod | Tipoloji | Önem |
+|-----|----------|------|
+| KPN-101 | Gece Yarısı Anomalisi | MEDIUM |
+| KPN-102 | Yıldız Topolojisi / Fan-In | HIGH |
+| KPN-103 | İstasyon Hesap | HIGH |
+| KPN-104 | Smurfing Deseni | HIGH |
+| KPN-105 | Hız Anomalisi | MEDIUM |
+| KPN-106 | Davranışsal Sapma | MEDIUM |
+| KPN-107 | Yüksek Riskli Karşı Taraf | HIGH |
+| KPN-108 | Ağ Merkeziliği — Transit Hub | MEDIUM |
+| KPN-110 | İzleme Listesi Eşleşmesi | CRITICAL |
+| KPN-999 | Kritik Risk Skoru | CRITICAL |
+
+Kaynak: `backend/app/services/explainer.py` (`_ALL_RULES`); canlı katalog `GET /api/v1/kpn/rules`.
 
 ## Bilinen Sınırlamalar
 
