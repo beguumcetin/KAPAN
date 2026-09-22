@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import BaseModel
@@ -50,6 +50,9 @@ class AnalysisResult(BaseModel):
     top_features: list[dict]
     alert_created: bool
     alert_ids: list[uuid.UUID]
+    # Oluşturulan alarmın seviyesi; risk etiketinden farklı olabilir (KPN-110
+    # skor ne olursa olsun KRİTİK açılır).
+    alert_severity: str | None = None
     features: dict[str, float]
 
     class Config:
@@ -66,6 +69,13 @@ def _severity(risk_score: float) -> AlertSeverity:
     return AlertSeverity.LOW
 
 
+def _utc_naive(ts: datetime) -> datetime:
+    """Kayan pencere saat dilimsiz UTC ile çalışır; +03:00 gibi zamanları çevir."""
+    if ts.tzinfo is None:
+        return ts
+    return ts.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 # ── Orchestrator ───────────────────────────────────────────────────────────────
 
 class AMLEngine:
@@ -76,12 +86,17 @@ class AMLEngine:
         *,
         window_as_of: datetime | None = None,
     ) -> AnalysisResult:
+        tx_ts = _utc_naive(tx.timestamp)
+        # Pencere işlemin kendi zamanında biter — eğitimdeki tanımla aynı. Sunucu
+        # saatine bağlı olduğunda, saati UTC'nin ilerisindeki bir istemcinin
+        # gönderdiği işlemlerde hesabın bütün geçmişi pencereden düşüyordu.
+        window_as_of = window_as_of or tx_ts
         tx_dict = {
             "sender_iban": tx.sender_iban,
             "receiver_iban": tx.receiver_iban,
             "amount": tx.amount,
             "channel": tx.channel.value if hasattr(tx.channel, "value") else tx.channel,
-            "timestamp": tx.timestamp,
+            "timestamp": tx_ts,
         }
 
         # 1. Add to sliding window
@@ -138,6 +153,7 @@ class AMLEngine:
 
         # 10. Create single alert per transaction (primary KPN only)
         alert_ids: list[uuid.UUID] = []
+        alert_severity: str | None = None
         # İzleme listesi eşleşmesi model kapısını bilerek atlar: listedeki bir
         # hesapla işlem, skor ne olursa olsun zorunlu incelemedir.
         watchlist_rule = next((r for r in triggered_rules if r.code == "KPN-110"), None)
@@ -158,6 +174,7 @@ class AMLEngine:
             db.add(alert)
             await db.flush()
             alert_ids.append(alert.id)
+            alert_severity = alert.severity.value
 
         logger.info(
             "tx=%s score=%.3f label=%s kpn=%s alerts=%d",
@@ -176,6 +193,7 @@ class AMLEngine:
             top_features=top_features,
             alert_created=len(alert_ids) > 0,
             alert_ids=alert_ids,
+            alert_severity=alert_severity,
             features=features,
         )
 

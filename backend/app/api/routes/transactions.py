@@ -75,7 +75,7 @@ async def analyze_transaction(
         transaction_id=result.transaction_id,
         risk_score=result.risk_score,
         kpn_codes=result.kpn_codes,
-        severity=result.risk_label,
+        severity=result.alert_severity or result.risk_label,
         explanation=result.explanation,
         shap_values=result.shap_values,
         alert_created=result.alert_created,

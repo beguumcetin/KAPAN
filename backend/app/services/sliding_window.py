@@ -201,9 +201,12 @@ class SlidingWindowManager:
     def _evict_local(self, iban: str, *, as_of: datetime | None = None) -> None:
         reference = as_of or datetime.utcnow()
         cutoff = reference - timedelta(hours=settings.SLIDING_WINDOW_HOURS + 1)
+        # Temizleme bellek içindir: yalnız eskiler atılır. Üst sınır burada
+        # olursa, sırası karışık gelen eski tarihli bir işlem daha yeni kayıtları
+        # silerdi. Pencere sınırları okuma sırasında uygulanıyor.
         self._local[iban] = [
             e for e in self._local[iban]
-            if cutoff <= self._parse_dt(e["timestamp"]) <= reference
+            if self._parse_dt(e["timestamp"]) >= cutoff
         ]
 
     @staticmethod

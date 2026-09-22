@@ -108,6 +108,14 @@ def test_watchlist_endpoints(tmp_path):
                 raise
 
     async def run():
+        from app.services.explainer import explainer
+        from app.services.ml_engine import ml_engine
+        from app.services.sliding_window import sliding_window
+
+        sliding_window._use_local = True  # uygulama başlangıcı çalışmıyor; Redis yok
+        if ml_engine.model is None:
+            ml_engine.load_model()
+            explainer.load(ml_engine.model)
         app.dependency_overrides[get_db] = override_db
         try:
             transport = httpx.ASGITransport(app=app)
@@ -129,6 +137,18 @@ def test_watchlist_endpoints(tmp_path):
 
                 rules = (await c.get("/api/v1/kpn/rules")).json()["items"]
                 assert any(r["code"] == "KPN-110" for r in rules)
+
+                # Canlı skorlama yanıtı, düşük skorlu işlemde bile KPN-110 alarmını
+                # KRİTİK olarak bildirmeli (veritabanındaki alarmla aynı).
+                assert (await c.post("/api/v1/watchlist/", json={"iban": LISTED})).status_code == 201
+                scored = await c.post("/api/v1/transactions/analyze", json={
+                    "sender_iban": SENDER, "receiver_iban": LISTED, "amount": 1250.0,
+                    "channel": "FAST", "timestamp": "2026-01-14T11:00:00",
+                })
+                assert scored.status_code == 201, scored.text
+                body = scored.json()
+                assert "KPN-110" in body["kpn_codes"] and body["alert_created"]
+                assert body["severity"] == "CRITICAL"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
