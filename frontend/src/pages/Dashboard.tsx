@@ -11,7 +11,6 @@ import { api } from "@/lib/api";
 import { CHART, RISK_LABEL_TR, riskLevel } from "@/lib/riskPalette";
 import { fetchWithFallback } from "@/lib/fetchWithFallback";
 import { toDashboardView, toTimeseriesViews, toTransactionViews } from "@/lib/adapters";
-import { mockDashboardStats, mockTransactions } from "@/lib/mockData";
 import { emptyDashboardView } from "@/lib/emptyViews";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
@@ -66,7 +65,8 @@ export default function Dashboard() {
         "analytics/dashboard",
         async () =>
           toDashboardView(await api.getDashboard(), { model_auc: 0 }),
-        { fallback: mockDashboardStats },
+        // Uydurma yedek yok: API'ye ulaşılamazsa sayaçlar "—" gösterir.
+        { fallback: emptyDashboardView },
       ),
     refetchInterval: 5_000,
   });
@@ -90,14 +90,18 @@ export default function Dashboard() {
         "transactions",
         async () =>
           toTransactionViews(await api.listTransactions({ size: "10", order: "desc" })),
-        { fallback: mockTransactions, emptyValue: [] },
+        { fallback: [], emptyValue: [] },
       ),
     refetchInterval: 3_000,
   });
 
   const s = stats?.data ?? emptyDashboardView;
+  // API'ye ulaşılamadıysa sıfır göstermek de yanıltıcı olur ("0 açık alarm").
+  const statsDown = stats?.source === "mock";
+  const txsDown = txPage?.source === "mock";
   const modelAuc = modelMetrics?.roc_auc ?? null;
   const ts = timeseries?.data ?? [];
+  const tsEmpty = ts.every((t) => t.tx_count === 0);
   const txs = txPage?.data ?? [];
   const txsEmpty = txPage?.isEmpty ?? false;
 
@@ -131,9 +135,9 @@ export default function Dashboard() {
 
       {/* Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard icon={Activity}      label="Toplam İşlem (24s)"  value={formatNum(s.total_transactions_24h)} sub={formatTRY(s.total_volume_24h)} loading={isLoading} />
-        <MetricCard icon={TrendingUp}    label="Riskli İşlem"        value={`${s.risk_distribution.HIGH + s.risk_distribution.CRITICAL}`} sub={`${riskPct}% oran`} accent="text-warning" loading={isLoading} />
-        <MetricCard icon={AlertTriangle} label="Aktif Alert"         value={String(s.alerts_open)} sub={`${s.alerts_critical} kritik`} accent="text-danger" loading={isLoading} />
+        <MetricCard icon={Activity}      label="Toplam İşlem (24s)"  value={statsDown ? "—" : formatNum(s.total_transactions_24h)} sub={statsDown ? "API'ye ulaşılamadı" : formatTRY(s.total_volume_24h)} loading={isLoading} />
+        <MetricCard icon={TrendingUp}    label="Riskli İşlem"        value={statsDown ? "—" : `${s.risk_distribution.HIGH + s.risk_distribution.CRITICAL}`} sub={statsDown ? "API'ye ulaşılamadı" : `${riskPct}% oran`} accent="text-warning" loading={isLoading} />
+        <MetricCard icon={AlertTriangle} label="Aktif Alert"         value={statsDown ? "—" : String(s.alerts_open)} sub={statsDown ? "API'ye ulaşılamadı" : `${s.alerts_critical} kritik`} accent="text-danger" loading={isLoading} />
         <MetricCard icon={Cpu}           label="Model AUC"           value={modelAuc?.toFixed(4) ?? "—"} sub={modelMetrics ? `${formatNum(modelMetrics.evaluation_set?.n_samples ?? modelMetrics.n_val)} örnek değerlendirme` : "metrics.json okunamadı"} accent="text-brand" loading={isLoading} />
       </div>
 
@@ -143,6 +147,10 @@ export default function Dashboard() {
         <Card className="flex flex-col items-center justify-center py-4">
           <CardHeader><CardTitle>Ortalama Risk Skoru</CardTitle></CardHeader>
           <CardContent>
+            {statsDown ? (
+              <ErrorState title="Risk özeti yüklenemedi" detail={stats?.error ?? "API'ye ulaşılamadı."} />
+            ) : (
+            <>
             <RiskGauge value={s.avg_risk_score} size={220} />
             <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
               {Object.entries(s.risk_distribution).map(([k, v]) => (
@@ -152,6 +160,8 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
+            </>
+            )}
           </CardContent>
         </Card>
 
@@ -164,7 +174,7 @@ export default function Dashboard() {
                 title="Risk trendi yüklenemedi"
                 detail={timeseries.error ?? "API'ye ulaşılamadı."}
               />
-            ) : tsData.length === 0 ? (
+            ) : tsEmpty ? (
               <EmptyState title="Son 24 saatte işlem yok" hint="Grafik yalnız gerçek işlemlerden çizilir." />
             ) : (
             <ResponsiveContainer width="100%" height={200}>
@@ -202,6 +212,9 @@ export default function Dashboard() {
         <Card>
           <CardHeader><CardTitle>KPN Kod Dağılımı</CardTitle></CardHeader>
           <CardContent>
+            {statsDown ? (
+              <ErrorState title="KPN dağılımı yüklenemedi" detail={stats?.error ?? "API'ye ulaşılamadı."} />
+            ) : (
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={kpnData} layout="vertical" margin={{ top: 0, right: 20, left: 10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} horizontal={false} />
@@ -214,6 +227,7 @@ export default function Dashboard() {
                 <Bar dataKey="count" fill={CHART.accent} fillOpacity={0.8} radius={[0, 4, 4, 0]} barSize={14} name="Tetiklenme" />
               </BarChart>
             </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
@@ -229,7 +243,9 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent>
-            {txsEmpty ? (
+            {txsDown ? (
+              <ErrorState title="İşlem akışı yüklenemedi" detail={txPage?.error ?? "API'ye ulaşılamadı."} />
+            ) : txsEmpty ? (
               <EmptyState
                 title="Henüz işlem yok"
                 hint="Sistem canlı ama veritabanında kayıt yok. Sol menüden demo senaryosunu başlatın ya da simülasyon çalıştırın."

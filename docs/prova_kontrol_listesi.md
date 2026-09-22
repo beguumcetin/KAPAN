@@ -6,6 +6,9 @@ sonucu vermelidir. Farklı bir sayı görürseniz sunuma geçmeden nedenini bulu
 
 Süre ölçümü: her bölümün sonundaki kutuya provadaki sürenizi yazın.
 
+**Sunum akışı:** Demo → Alert Yönetimi (Kanban) → Vaka dosyası → Analist kararı.
+Dashboard'un 24 saatlik bölümleri sunumda gösterilmez (bkz. "Sunumda göstermeyin").
+
 ---
 
 ## 1. Servisleri başlat (sunumdan en az 10 dk önce)
@@ -47,7 +50,8 @@ Tamamen temiz bir başlangıç isterseniz (isteğe bağlı):
 
 ## 3. Demo
 
-Sol menüde **Demo Başlat** → açılan pencerede **Demo Başlat**.
+Sunuma **Alert Yönetimi** sayfasından başlayın (Dashboard'dan değil). Sol menüde
+**Demo Başlat** → açılan pencerede **Demo Başlat**.
 
 Beklenen (yaklaşık 14 saniye, 9 adım):
 
@@ -99,7 +103,7 @@ Süre: ______
 
 ## 7. Analitik ve diğer ekranlar
 
-- [ ] **Analytics:** ROC-AUC 0.9569 (Test), CV Average Precision 0.7443 ± 0.0325, "üretim eşiği 0.55"
+- [ ] **Analytics:** ROC-AUC 0.9569 (Test), CV Average Precision 0.7443 ± 0.0325, "üretim eşiği 0.55" (Canlı Çalışma Karşılaştırması kartını atlayın)
 - [ ] **Eşik Seçimi (validation)** kartında 0.55'te kesikli çizgi
 - [ ] **İzleme Listesi** sayfasında `TR780015000444555666777001` kaydı (gerekçe: demo senaryosu)
 - [ ] **API Docs** sayfası yenilemede de açılıyor; "Risk Skoru Al" kartında eşik 0.55
@@ -117,6 +121,20 @@ Süre: ______
 - Metrikler sentetik veri üzerindedir; sınırlamalar jüri dokümanında
   (`outputs/Hocaya_Sunacagin_Dokuman.md`).
 
+## Sunumda göstermeyin
+
+Demo sabit bir tarihte çalışır (senaryo saati 21–22 Eylül 2026); bu, sonuçların her
+provada aynı çıkmasını sağlar. Ancak "son 24 saat"e bakan ekranlar gerçek saate göre
+hesaplar ve 23 Eylül sabahından itibaren pencerede demo işlemi kalmaz. Bu yüzden demo
+çalıştırıldıktan sonra bile şunlar boş ya da sıfır görünür:
+
+- Dashboard: **24 Saatlik Risk Trendi** ("Son 24 saatte işlem yok"), **Toplam İşlem
+  (24s)**, **Riskli İşlem**, **Ortalama Risk Skoru** göstergesi ve risk dağılımı
+- Analytics: **Canlı Çalışma Karşılaştırması** kartı
+
+Dashboard'da normal görünenler (pencereye bağlı değil): Aktif Alert, KPN Kod
+Dağılımı, Canlı İşlem Akışı, Model AUC.
+
 ## Sunum sırasında yapmayın
 
 - Backend'i yeniden başlatmayın; demo penceresi açıkken bağlantı kopar.
@@ -126,7 +144,7 @@ Süre: ______
 
 | Belirti | Kontrol |
 |---|---|
-| Üstte "Demo verisi gösteriliyor" şeridi | Backend kapalı ya da bir uç hata veriyor: `curl localhost:8000/health`, backend terminalindeki log |
+| Üstte "Demo verisi gösteriliyor" şeridi ya da kartlarda "yüklenemedi" | Backend kapalı ya da bir uç hata veriyor: `curl localhost:8000/health`, backend terminalindeki log. Ekranlar uydurma sayı göstermez; API'ye ulaşılamazsa "—" ya da hata mesajı çıkar |
 | Demo penceresi bağlanamıyor | Backend ayakta mı; frontend `npm run dev` ile mi çalışıyor (WebSocket `/ws` yönlendirmesi) |
 | Sayfa açılmıyor | `lsof -iTCP:5173 -sTCP:LISTEN` boşsa frontend'i yeniden başlatın |
 | Sayılar bu listeden farklı | `git status` temiz mi, `git log -1` beklenen commit mi; `/health` 24/24 mü |

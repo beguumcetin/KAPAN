@@ -5,7 +5,6 @@
 import type {
   AccountProfileView,
   AlertView,
-  DashboardView,
   NetworkGraphView,
   ShadowComparisonView,
   TransactionView,
@@ -30,25 +29,6 @@ export const MOCK_IBANS = {
 function ago(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
-
-export const mockDashboardStats: DashboardView = {
-  total_transactions_24h: 1_247,
-  total_volume_24h: 45_670_000,
-  avg_risk_score: 0.23,
-  alerts_open: 47,
-  alerts_critical: 12,
-  alerts_investigating: 18,
-  flagged_accounts: 23,
-  risk_distribution: { LOW: 892, MEDIUM: 245, HIGH: 89, CRITICAL: 21 },
-  top_kpn_codes: [
-    { code: "KPN-104", name: "Smurfing Deseni", count: 34 },
-    { code: "KPN-101", name: "Gece Yarısı Anomalisi", count: 28 },
-    { code: "KPN-102", name: "Yıldız Topoloji Fan-In", count: 22 },
-    { code: "KPN-103", name: "İstasyon Hesap", count: 19 },
-    { code: "KPN-105", name: "Hız Patlaması", count: 15 },
-  ],
-  model_auc: 0.9569,
-};
 
 export const mockTransactions: TransactionView[] = [
   { id: "tx-001", sender_iban: MOCK_IBANS.MULE_1, receiver_iban: MOCK_IBANS.STATION, amount: 48_500, channel: "EFT",    risk_score: 0.94, kpn_codes: ["KPN-104","KPN-101"], severity: "CRITICAL", created_at: ago(2)  },

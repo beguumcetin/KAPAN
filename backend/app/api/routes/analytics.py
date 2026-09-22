@@ -220,7 +220,8 @@ async def get_timeseries(
     hours: int = Query(default=24, ge=1, le=168),
     bucket_minutes: int = Query(default=60, ge=5, le=1440),
 ) -> list[TimeSeriesPoint]:
-    cutoff = datetime.utcnow() - timedelta(hours=hours)
+    now = datetime.utcnow()
+    cutoff = now - timedelta(hours=hours)
     res = await db.execute(
         select(Transaction.timestamp, Transaction.risk_score, Transaction.amount)
         .where(Transaction.timestamp >= cutoff)
@@ -228,13 +229,28 @@ async def get_timeseries(
     )
     rows = res.fetchall()
 
-    buckets: dict[str, dict] = {}
+    def bucket_start(ts: datetime) -> datetime:
+        if ts.tzinfo is not None:
+            ts = ts.astimezone(timezone.utc).replace(tzinfo=None)
+        # Dilimler günün başından hizalanır; 60 dk'dan büyük dilimler de doğru etiketlenir.
+        minutes = ts.hour * 60 + ts.minute
+        minutes -= minutes % bucket_minutes
+        return ts.replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
+
+    # Pencere boyunca her dilim döner; işlem olmayan dilimler sıfırdır. Yalnız
+    # dolu dilimleri döndürmek, grafiğin aradaki saatleri düz bir çizgiyle
+    # birleştirip hiç olmayan bir eğilim çizmesine yol açıyordu.
+    buckets: dict[datetime, dict] = {}
+    step = timedelta(minutes=bucket_minutes)
+    t = bucket_start(cutoff)
+    while t <= now:
+        buckets[t] = {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0}
+        t += step
+
     for ts, risk, amount in rows:
-        key = ts.replace(
-            minute=(ts.minute // bucket_minutes) * bucket_minutes,
-            second=0, microsecond=0,
-        ).isoformat()
-        b = buckets.setdefault(key, {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0})
+        b = buckets.setdefault(
+            bucket_start(ts), {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0}
+        )
         b["count"] += 1
         b["volume"] += amount
         b["risk_sum"] += risk
@@ -243,11 +259,11 @@ async def get_timeseries(
 
     return [
         TimeSeriesPoint(
-            timestamp=k,
+            timestamp=k.isoformat(),
             transaction_count=v["count"],
             flagged_count=v["flagged"],
             total_volume=round(v["volume"], 2),
-            avg_risk=round(v["risk_sum"] / v["count"], 4),
+            avg_risk=round(v["risk_sum"] / v["count"], 4) if v["count"] else 0.0,
         )
         for k, v in sorted(buckets.items())
     ]
