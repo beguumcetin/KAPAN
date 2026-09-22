@@ -81,11 +81,12 @@ Bu komut şu servisleri ayağa kaldırır:
 
 ```bash
 cd kapan
-python -m venv .venv
-source .venv/bin/activate
+python -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
 
-# .env dosyasını oluştur
+# İsteğe bağlı: varsayılanlar yerel geliştirme için yeterli. Ayarları
+# değiştirmek için örneği kopyalayın (.env git'e girmez).
 cp backend/.env.example backend/.env
 
 cd backend
@@ -180,13 +181,31 @@ pytest tests/ -v
 
 Kaynak: `backend/app/services/explainer.py` (`_ALL_RULES`); canlı katalog `GET /api/v1/kpn/rules`.
 
+## Güvenlik
+
+Mevcut önlemler:
+
+- **Girdi doğrulama:** IBAN `TR` + 24 rakam, tutar 0 < x ≤ 1e9, zaman damgası yılı 2000–2100 (`backend/app/schemas/transaction.py`).
+- **Hata yanıtları** iç ayrıntı (stack trace, sunucu dosya yolu) göstermez; ayrıntı yalnız sunucu log'una yazılır.
+- **`ENVIRONMENT=production`:** `/docs`, `/redoc`, demo ve simülasyon uçları ile `/ws/demo` kapanır.
+- **CORS** yalnız `ALLOWED_ORIGINS` listesine izin verir; `/ws/demo` bağlantısı `Origin` başlığıyla denetlenir.
+- **nginx** yanıtlarına `X-Content-Type-Options`, `X-Frame-Options` ve `Content-Security-Policy` eklenir (`frontend/nginx.conf`).
+- **Gizli bilgiler** `.env` dosyasında tutulur; `.env` git'e girmez (örnek: `backend/.env.example`).
+
+Bilinen açıklar — üretimden önce kapatılmalı:
+
+- **Kimlik doğrulama ve yetkilendirme yok.** API'ye ağdan erişen herkes alarm, vaka, hesap ve izleme listesi verisini okuyabilir ve değiştirebilir.
+- **Varsayılan Postgres şifresi** (`kapan_secret`) `backend/app/core/config.py` ve `docker-compose.yml` içinde yazılı; üretimde ortam değişkeniyle değiştirilmelidir.
+- **IBAN'lar log'larda maskelenmiyor**; KVKK uyumlu bir kurulumda maskeleme eklenmelidir.
+- **SQLite'ta yabancı anahtar kısıtı** (`PRAGMA foreign_keys`) açık değil; yerel geliştirmede yetim kayıt engellenmez.
+
 ## Bilinen Sınırlamalar
 
-- **Sentetik veri**: Demo ve eğitim simulation/ verisinde yapılmıştır — gerçek işlem topolojisini tam temsil etmeyebilir.
-- **Hesap havuzu kısayolu**: Sentetik üreticide normal işlemler sabit bir hesap havuzundan, şüpheli işlemler her senaryoda yeni hesaplardan geliyor; model ağırlıklı olarak bu ayrımı öğreniyor.
-- **KPN-106, 107 edge cases**: Baseline yoksa trigger olmayan ve alert counting rules— birim testleri eklenmedi.
-- **24 saatlik kayan pencere**: Canlı sistem üzerinde gerçek-zamanlı perfor sınır = çok yüksek işlem yükü altında latency artabilir.
-- **IBAN maskesi yok**: Log'larda IBAN gösterilir — KVKK uyumlu üretim deployment'ında maskeleme eklemek gerekir.
+- **Sentetik veri:** Demo ve eğitim `simulation/` verisiyle yapılmıştır; gerçek işlem topolojisini tam temsil etmeyebilir.
+- **Hesap havuzu kısayolu:** Sentetik üreticide normal işlemler sabit bir hesap havuzundan, şüpheli işlemler her senaryoda yeni hesaplardan geliyor; model ağırlıklı olarak bu ayrımı öğreniyor.
+- **Alarm sayımı:** İşlem başına en çok bir alarm açılır. Alarm, skor karar eşiğini aşıp en az bir KPN kuralı tetiklendiğinde ya da taraflardan biri izleme listesindeyse (KPN-110) oluşur. Birden fazla kural tetiklenirse alarm tek bir ana kodla kaydedilir — önce KPN-110, sonra kural motorunun öncelik sırasındaki ilk tipoloji kuralı (`explainer._ALL_RULES`); KPN-999 yalnız başka kural yoksa. Diğer kodlar işlem kaydında durur ama alarm ve vaka özetinde görünmez; bu yüzden alarm sayısı tetiklenen kural sayısından azdır.
+- **KPN-105, 106, 107 devre dışı:** Bu kuralların okuduğu alanlar (işlem hızı, ani artış, profil sapması, yeni karşı taraf oranı, geçmiş risk, karşı taraf alarm sayısı) özellik çıkarımından dönmüyor; kurallar bu yüzden hiç tetiklenemiyor. KPN-104'ün hız koşulu da aynı nedenle çalışmıyor, yapılandırma (structuring) koşulu çalışıyor.
+- **24 saatlik kayan pencere:** Her işlemde pencerenin grafı yeniden kuruluyor; çok yüksek işlem hacminde gecikme artar.
 
 ## Proje Yapısı
 

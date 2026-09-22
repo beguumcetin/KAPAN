@@ -1,19 +1,19 @@
 """
-Graph Engine — Sprint 1.
+Graph Engine.
 
-Builds a directed weighted transaction graph (NetworkX DiGraph) and extracts
-35+ structural, behavioral and temporal features per account.
+Builds a directed weighted transaction graph (NetworkX DiGraph) from a 24h
+window and extracts per-account features.
 
-Feature groups:
+extract_features() returns 25 fields: the 24 model features in
+GRAPH_FEATURE_NAMES plus community_id (narrative and graph screen only).
+
+Model feature groups:
   Centrality  : degree, betweenness, closeness, pagerank, eigenvector
-  Structural  : triangles, clustering, community_id
-  Velocity    : tx_velocity_1h/24h, avg_incoming_interval, burst_score
+  Structural  : triangles, clustering
   Money flow  : incoming/outgoing ratio, net_flow, max_single_tx_ratio
   Temporal    : night_tx_ratio, weekend_ratio, inter_tx_variance
   Topology    : fan_in/out score, star_topology_score, station_score
-  Behavioral  : amount_vs_baseline, new_counterparty_ratio, geo_dispersion
   Amount      : log_amount, structuring_score, round_amount_flag
-  Risk ctx    : sender/receiver historical risk, counterparty_alert_count
   Tx-level    : amount_normalized, channel_encoded, cross_bank_flag
 """
 
@@ -31,9 +31,14 @@ logger = logging.getLogger(__name__)
 
 # ── Feature registry ──────────────────────────────────────────────────────────
 
-# MODELE GİREN özellikler. extract_features() bunlardan fazlasını döndürür —
-# KPN kuralları (105, 104, 106, 107) modelden çıkarılan özellikleri hâlâ
-# okuyor, o yüzden hesaplanmaya devam ediyorlar; sadece modele beslenmiyorlar.
+# MODELE GİREN özellikler. extract_features() bunlara ek olarak yalnız
+# community_id döndürür.
+#
+# DİKKAT — bilinen açık: Aşağıdaki alanlar modelden çıkarıldı ve
+# extract_features() tarafından DÖNDÜRÜLMÜYOR. KPN-105, KPN-106 ve KPN-107
+# yalnız bu alanları okuduğu için hiç tetiklenemez; KPN-104'ün hız koşulu
+# (tx_velocity_24h) da aynı nedenle devre dışıdır, yapılandırma
+# (structuring_score) koşulu çalışır. Bkz. TASKS.md T3.3.
 #
 # Çıkarılanlar ve nedeni:
 #   geo_dispersion_score          → tüm veri seti üzerinden hesaplandığı için
@@ -60,7 +65,8 @@ GRAPH_FEATURE_NAMES: list[str] = [
     "amount_normalized", "channel_encoded", "cross_bank_flag",
 ]
 
-# Kural motorunun okuduğu ama modele girmeyen özellikler.
+# Kural motorunun okuduğu, extract_features() içinde hesaplanan ama sonuç
+# sözlüğüne KONMAYAN alanlar (yukarıdaki "bilinen açık" notu).
 RULE_ONLY_FEATURE_NAMES: list[str] = [
     "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
     "amount_vs_baseline_ratio", "new_counterparty_ratio", "geo_dispersion_score",

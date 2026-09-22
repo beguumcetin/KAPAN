@@ -1,0 +1,134 @@
+# KAPAN — Prova Kontrol Listesi
+
+Jüri sunumu öncesi uçtan uca prova. Beklenen değerler 22 Eylül 2026'daki doğrulanmış
+koşulardan alınmıştır; demo sabit bir senaryo saatiyle çalıştığı için her provada aynı
+sonucu vermelidir. Farklı bir sayı görürseniz sunuma geçmeden nedenini bulun.
+
+Süre ölçümü: her bölümün sonundaki kutuya provadaki sürenizi yazın.
+
+---
+
+## 1. Servisleri başlat (sunumdan en az 10 dk önce)
+
+Backend (depo kökünden):
+
+```bash
+cd ~/Documents/kapan
+venv/bin/python -m uvicorn app.main:app --app-dir backend --port 8000
+```
+
+Frontend (ayrı terminal):
+
+```bash
+cd ~/Documents/kapan/frontend
+npm run dev
+```
+
+Kontrol:
+
+- [ ] `curl localhost:8000/health` → `"loaded": true`, `"feature_count": 24`, `"expected_features": 24`
+- [ ] Başlangıç log'unda `Resolved paths — ... db=.../kapan/kapan_dev.db` (depo kökündeki veritabanı)
+- [ ] Tarayıcıda `http://localhost:5173` açılıyor, üstte **"Demo verisi gösteriliyor"** şeridi **yok**
+
+Süre: ______
+
+## 2. Veritabanı durumu
+
+Demo her başlatıldığında önceki demo işlemlerini ve alarmlarını kendisi temizler, yani
+tekrar tekrar çalıştırmak güvenlidir. Vakalar ve izleme listesi kayıtları ise kalır.
+
+Tamamen temiz bir başlangıç isterseniz (isteğe bağlı):
+
+1. Backend'i durdurun.
+2. `kapan_dev.db` dosyasını silmeyin, **yeniden adlandırın** (ör. `kapan_dev.prova-oncesi.db`).
+3. Backend'i başlatın; tablolar otomatik oluşturulur.
+
+- [ ] Karar verildi: mevcut veritabanı / temiz başlangıç
+
+## 3. Demo
+
+Sol menüde **Demo Başlat** → açılan pencerede **Demo Başlat**.
+
+Beklenen (yaklaşık 14 saniye, 9 adım):
+
+- [ ] Adım 3: "8 hesaptan 7 dakikada 75.360 TL aktı. Model tepe riski 0.733 (YÜKSEK); KPN motoru: KPN-104."
+- [ ] Adım 4: gece transferi, risk 0.200 (DÜŞÜK), KPN-101
+- [ ] Adım 5: 138.000 TL çıkış, risk 0.722 (YÜKSEK), KPN-102 + KPN-103, 6 katmanlama işlemi
+- [ ] Adım 6: "KAPAN Tespiti — 16 işlem, 0.3x sn analiz" (0.33–0.39 arası normal), 6 KPN kodu, en yüksek risk 0.988
+- [ ] Adım 7: "9 alert kaydı oluşturdu; 3 tanesi TR33...0001 hesabında (en yüksek 0.733, YÜKSEK)"
+- [ ] Bitiş ekranında analiz süresi ~0.35 s
+
+Pencere "Canlı demo servisine bağlanılamadı" derse: backend ayakta mı (`/health`) ve
+frontend `npm run dev` ile mi çalışıyor, kontrol edin.
+
+Süre: ______
+
+## 4. Alert Yönetimi (Kanban)
+
+- [ ] Toplam **9** alarm: KPN-103 × 3, KPN-104 × 2, KPN-110 × 2, KPN-101 × 1, KPN-102 × 1
+- [ ] İki **KPN-110** alarmı **KRİTİK**
+
+Süre: ______
+
+## 5. Vaka dosyaları
+
+Bir alarm kartına tıklayınca hesabın vakası açılır; vaka yoksa otomatik oluşturulur.
+
+**Ahmet (TR33…0001)** — Ahmet'in alarm kartlarından birine tıklayın:
+
+- [ ] Rozet **YÜKSEK**, risk 73, 3 açık alarm, kodlar KPN-102 ve KPN-104
+- [ ] Graf, SHAP gerekçeleri ve zaman çizelgesi dolu
+- [ ] Adım seçicisini **3** yapın → izleme listesi şeridi: **"İNCELE — vaka ağında listeli hesap var"**, satırda `TR7800****7001 · ağda, 3 adım uzaklıkta`
+
+**ÇIKIŞ-1 (TR7800****7001)** — KPN-110 alarm kartlarından birine tıklayın:
+
+- [ ] Kırmızı şerit: **"İzleme listesi: EŞLEŞME — bu hesap listede (KPN-110)"**, 2 alarm
+
+Süre: ______
+
+## 6. Analist kararı
+
+Ahmet'in vaka dosyasında **Analist Kararı** kartı:
+
+- [ ] Karar: **Gerçek Pozitif** seçin, kısa bir gerekçe yazın → **Kararı kaydet**
+- [ ] Vaka durumu **Eskalasyon** olur, not listede görünür
+
+(Gerçek Pozitif → Eskalasyon, Yanlış Pozitif → Kapatıldı, İnceleniyor → İnceleniyor.)
+
+Süre: ______
+
+## 7. Analitik ve diğer ekranlar
+
+- [ ] **Analytics:** ROC-AUC 0.9569 (Test), CV Average Precision 0.7443 ± 0.0325, "üretim eşiği 0.55"
+- [ ] **Eşik Seçimi (validation)** kartında 0.55'te kesikli çizgi
+- [ ] **İzleme Listesi** sayfasında `TR780015000444555666777001` kaydı (gerekçe: demo senaryosu)
+- [ ] **API Docs** sayfası yenilemede de açılıyor; "Risk Skoru Al" kartında eşik 0.55
+
+Süre: ______
+
+## Anlatıda dikkat
+
+- Ahmet'in vakası **YÜKSEK**, KRİTİK değil. Hikâye: risk para zincirde ilerledikçe
+  artıyor, sonunda izleme listesine takılıyor.
+- 8 smurfing işleminin hepsi alarm üretmiyor; risk her transferde yükseliyor, son ikisi
+  alarm veriyor.
+- Süre: analizin kendisi **~0.35 saniye**. Ekrandaki ~14 saniye sunum için konan
+  beklemelerdir.
+- Metrikler sentetik veri üzerindedir; sınırlamalar jüri dokümanında
+  (`outputs/Hocaya_Sunacagin_Dokuman.md`).
+
+## Sunum sırasında yapmayın
+
+- Backend'i yeniden başlatmayın; demo penceresi açıkken bağlantı kopar.
+- `python -m model.evaluate` çalıştırmayın; `metrics.json`'ı yeniden yazar.
+
+## Sorun giderme
+
+| Belirti | Kontrol |
+|---|---|
+| Üstte "Demo verisi gösteriliyor" şeridi | Backend kapalı ya da bir uç hata veriyor: `curl localhost:8000/health`, backend terminalindeki log |
+| Demo penceresi bağlanamıyor | Backend ayakta mı; frontend `npm run dev` ile mi çalışıyor (WebSocket `/ws` yönlendirmesi) |
+| Sayfa açılmıyor | `lsof -iTCP:5173 -sTCP:LISTEN` boşsa frontend'i yeniden başlatın |
+| Sayılar bu listeden farklı | `git status` temiz mi, `git log -1` beklenen commit mi; `/health` 24/24 mü |
+
+Toplam prova süresi: ______

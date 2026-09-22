@@ -1,16 +1,29 @@
 """
-KAPAN — Model Training Pipeline (Sprint 1).
+KAPAN — model eğitimi.
 
 Kullanım:
   cd /Users/begumcetin/Documents/kapan
-  PYTHONPATH=backend ./venv/bin/python -u -m model.train
+  PYTHONPATH=backend ./venv/bin/python -u -m model.train [--data CSV] [--output KLASÖR]
 
-Pipeline:
-  1. Sentetik veri yükle (simulation/data/transactions.csv)
-  2. Transaction graph'ı kur, 35 feature çıkar (vektörize, ~2 dk)
-  4. XGBoost + GridSearchCV 5-fold CV
-  5. Precision / Recall / F1 / AUC raporla
-  6. model/artifacts/ altına kaydet
+Akış:
+  1. Sentetik veriyi yükle (simulation/data/transactions.csv, zaman sıralı).
+  2. Her işlem için 24 özelliği canlı API ile AYNI tanımla üret
+     (build_live_feature_matrix): işlemin anında biten 24 saatlik pencere, o
+     pencereden kurulan graf, gönderen hesabın özellikleri. Gelecekteki işlemler
+     hiçbir satıra girmez. Sonuç model/artifacts/live_features.npz'de önbelleğe
+     alınır; veri dosyası değişmedikçe tekrar hesaplanmaz.
+  3. Zamansal bölme: ilk %70 train, %70-85 validation, son %15 test.
+  4. XGBoost + GridSearchCV, TimeSeriesSplit(5); yeniden örnekleme yok,
+     scale_pos_weight=1. Skorlama: average precision.
+  5. Karar eşiğini yalnız validation katında seç (select_threshold:
+     precision >= 0.90 kısıtı altında en yüksek recall).
+  6. Modeli, SHAP açıklayıcısını, split kimliklerini ve metrics.json'ı
+     model/artifacts/ altına yaz. Test katı burada ölçülmez; bunun için
+     `python -m model.evaluate`.
+
+build_feature_matrix eğitimde KULLANILMAZ: bütün dönemin grafından özellik
+üreten eski yöntemdir (test geleceğini eğitim satırlarına sızdırır), yalnız
+karşılaştırma için duruyor.
 """
 
 from __future__ import annotations
@@ -146,6 +159,10 @@ def build_feature_matrix(
     df: pd.DataFrame, return_index: bool = False
 ) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
+    ESKİ YÖNTEM — eğitimde kullanılmıyor (bkz. build_live_feature_matrix).
+    Bütün dönemin grafından hesaplar; test dönemi eğitim satırlarına sızar ve
+    canlı API'nin 24 saatlik tanımıyla uyuşmaz. Yalnız karşılaştırma için.
+
     Vectorized — pandas/numpy batch ops instead of per-row Python loop.
     99k satır için ~2 dakika (eski yöntem: 60+ dakika).
 

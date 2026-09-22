@@ -82,6 +82,8 @@ Gelecek çalışma olarak iki adım planlıyoruz: (1) hesap havuzunun zaman içi
 
 Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli).
 
+Alarm sayımı: işlem başına en çok bir alarm açılır. Alarm, skor karar eşiğini aşıp en az bir KPN kuralı tetiklendiğinde ya da taraflardan biri izleme listesindeyse (KPN-110) oluşur. Birden fazla kural tetiklenirse alarm tek bir ana kodla kaydedilir; diğer kodlar işlem kaydında durur ama alarm ve vaka özetinde görünmez. Bu yüzden demo senaryosunda 6 farklı KPN kodu tetiklenmesine rağmen 9 alarm 5 ana kod altında listelenir.
+
 ### İzleme listesi taraması (KPN-110) — kapsam
 
 KAPAN, hesap (IBAN) bazlı bir iç izleme listesi taraması içerir. Listedeki bir hesap gönderen ya da alıcı olarak işleme girdiğinde KPN-110 tetiklenir ve alarm, model skorundan bağımsız olarak KRİTİK seviyede açılır; izleme listesi eşleşmesi zorunlu inceleme olduğu için skora bırakılmaz. Vaka dosyası, hesabın kendisi listedeyse "eşleşme", vaka ağında listeli bir hesap varsa kaç adım uzakta olduğuyla birlikte "incele" gösterir. Liste analist ekranından yönetilir ve demo senaryosunda çıkış hesaplarından biri listededir.
@@ -96,12 +98,12 @@ Daha sade bir model yapılandırması (derinlik 2-3 + erken durdurma) denendi. C
 
 ## ✅ STATUS
 
-- Faz 1 (Güvenlik): 7/9 ✅ — API anahtarı ve Docker sertleştirmesi yerel demo kurulumu için bilinçli olarak atlandı; bir hata yanıtında sunucu dosya yolunun gösterilmesi açık
+- Faz 1 (Güvenlik): 7/9 ✅ — 2 madde (API anahtarı, Docker sertleştirmesi) yerel demo kurulumu için bilinçli olarak atlandı
 - Faz 2 (Model): ✅ Canlı sistemle aynı özelliklerle yeniden eğitildi (test AP 0.7528, ROC-AUC 0.9569)
-- Faz 3 (Backend ve demo): 6/11 ✅ — deterministik demo, vaka kapsamı (gelen ve giden işlemler), gerçek sonuçlardan üretilen demo metinleri; açık: KPN-106/107 uç durumları, eşzamanlılık kilidi ve 3 ertelenmiş madde
-- Faz 5 (Dokümantasyon): devam ediyor — README metrikleri ve sınırlamalar bölümü güncellendi; eğitim betiği açıklaması, alert sayım tanımı ve prova kontrol listesi eksik
+- Faz 3 (Backend ve demo): 6/11 ✅ — deterministik demo, vaka kapsamı (gelen ve giden işlemler), gerçek sonuçlardan üretilen demo metinleri; açık: KPN-105/106/107 kurallarının girdileri (özellik çıkarımı bu alanları döndürmüyor), eşzamanlılık kilidi ve 3 ertelenmiş madde
+- Faz 5 (Dokümantasyon): 4/4 ✅
 
-**Durum (22 Eylül 2026):** Demo deterministik ve uçtan uca doğrulandı; 12 otomatik backend testi geçiyor.
+**Durum (22 Eylül 2026):** Demo deterministik ve uçtan uca doğrulandı; 13 otomatik backend testi geçiyor.
 
 ---
 

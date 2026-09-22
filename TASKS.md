@@ -25,7 +25,7 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 ## FAZ 1 — Güvenlik (jüri öncesi)
 
 - [x] **T1.1 Girdi doğrulama** ✓ — IBAN `^TR\d{24}$`, amount `le=1e9`, timestamp 2000-2100
-- [x] **T1.2 Hata mesajı gizleme** ✓ (kısmi) — genel exception metni kaldırıldı; ancak /analytics/model-metrics 503 yanıtı hâlâ sunucudaki metrics.json yolunu gösteriyor
+- [x] **T1.2 Hata mesajı gizleme** ✓ — genel exception metni kaldırıldı; /analytics/model-metrics 503 yanıtı artık dosya yolunu göstermiyor, yol yalnız log'a yazılıyor (test: tests/test_error_messages.py)
 - [x] **T1.3 Production uçları** ✓ — `/docs`, `/demo`, `/simulation` `ENVIRONMENT != production` koşuluyla
 - [x] **T1.4 API-key middleware** — atlandı (localhost güvenli)
 - [x] **T1.5 Docker sertleştirme** — atlandı (SQLite, Docker yok)
@@ -50,7 +50,7 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 - [x] **T3.1 Demo'da eksik hesaplar** ✓ — offshore_iban account ensure
 - [x] **T3.2 İşlem başına tek alert** ✓ — primary KPN ile alert oluştur
-- [ ] **T3.3 KPN kurallarını düzelt** — KPN-106, 107 edge cases
+- [ ] **T3.3 KPN kurallarını düzelt** — KPN-106, 107 edge cases. Kök neden (22 Eylül): extract_features() hız/davranış/geçmiş risk alanlarını hesaplıyor ama döndürmüyor; KPN-105/106/107 bu yüzden hiç tetiklenemiyor, KPN-104'ün hız koşulu da ölü
 - [x] **T3.4 Vaka alert kapsamı** ✓ — gönderen VEYA alıcı; vaka listesi de aynı kapsamda (f51aa0e)
 - [x] **T3.5 Demo metinleri gerçek veriden** ✓ — adım metinleri analiz sonuçlarından üretiliyor (8a16a1d)
 - [x] **T3.6 Demo tekrarlanabilirliği** ✓ — sabit senaryo saati + önceki demo kayıtlarını temizleme; 4 farklı duvar saatinde aynı sonuç (8a16a1d)
@@ -66,10 +66,10 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 ## FAZ 5 — Dokümantasyon ve sunum
 
-- [ ] **T5.1 Yanlış yorumları düzelt** — `graph_engine` "çıkarılanlar", `train.py` docstring. (açık: train.py docstring hâlâ "35 feature, vektörize, 5-fold CV" diyor)
-- [ ] **T5.2 README** — kesin metrikler, özellik sayısı, güvenlik notu, test komutu. (kısmi: metrikler/özellik/KPN tablosu/test komutu ✓ 37e173d; README var olmayan backend/.env.example dosyasını kopyalatıyor, güvenlik notu yalnız IBAN maskesi satırı)
-- [ ] **T5.3 Sınırlamalar bölümü** — sentetik veri, (düzeltilmediyse) train/serve farkı, alert sayımı tanımı. (kısmi: sentetik veri + train/serve (düzeltildi) jüri dokümanında ✓; alert sayım tanımı — işlem başına en çok bir alert — hiçbir dokümanda yok)
-- [ ] **T5.4 Prova kontrol listesi** — temiz DB → demo → Kanban → sabit vaka → karar; süre ölçümü. (açık: dosya olarak yok)
+- [x] **T5.1 Yanlış yorumları düzelt** ✓ — train.py açıklaması gerçek akışa göre (24 özellik, canlı biçimli üretici, TimeSeriesSplit, validation'da eşik); eski build_feature_matrix "kullanılmıyor" olarak işaretli; graph_engine "35+ özellik" ve "kurallar hâlâ okuyor" yorumları düzeltildi
+- [x] **T5.2 README** ✓ — metrikler, özellik sayısı, KPN tablosu, test komutu; backend/.env.example eklendi, .env git'e girmiyor; Güvenlik bölümü (önlemler + üretim öncesi açıklar)
+- [x] **T5.3 Sınırlamalar bölümü** ✓ — sentetik veri, train/serve farkı (bulundu ve düzeltildi), alarm sayım tanımı; README ve jüri dokümanında
+- [x] **T5.4 Prova kontrol listesi** ✓ — docs/prova_kontrol_listesi.md
 
 ## İLERİDE (üretim)
 

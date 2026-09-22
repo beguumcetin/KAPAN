@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any
@@ -15,6 +16,8 @@ from app.core.database import get_db
 from app.models.account import Account
 from app.models.alert import Alert, AlertSeverity
 from app.models.transaction import Transaction
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -267,18 +270,18 @@ async def get_model_metrics() -> ModelMetricsResponse:
     """
     path = Path(settings.MODEL_METRICS_PATH)
     if not path.exists():
+        # Sunucudaki dosya yolu yalnız log'a yazılır, istemciye gönderilmez.
+        logger.error("Model metrik dosyası bulunamadı: %s", path)
         raise HTTPException(
             status_code=503,
-            detail=(
-                f"Model metrik dosyası bulunamadı: {path}. "
-                "Önce model/train.py çalıştırılmalı."
-            ),
+            detail="Model metrikleri henüz üretilmemiş. Önce model eğitimi çalıştırılmalı.",
         )
 
     try:
         with open(path) as f:
             raw = json.load(f)
     except Exception as exc:
+        logger.exception("Model metrik dosyası okunamadı: %s", path)
         raise HTTPException(
             status_code=503, detail="Model metriklerine erişilemedi. Lütfen daha sonra tekrar deneyin."
         ) from exc
