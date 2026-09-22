@@ -90,7 +90,7 @@ Gerçek yaptırım listeleri (BM Güvenlik Konseyi, OFAC, AB, MASAK'ın malvarl�
 
 ### Model kararları
 
-#7 (max_depth 2-3 + early stopping) denendi. CV'de anlamlı fark yok (0.0033, std 0.03 içinde), validation ve test'te #5 daha iyi, üstelik demo senaryosundaki ana vaka boşalıyordu. Kanıta dayanarak #5'te kalındı.
+Daha sade bir model yapılandırması (derinlik 2-3 + erken durdurma) denendi. CV'de anlamlı fark yok (0.0033, std 0.03 içinde); validation (AP 0.7829'a karşı 0.7948) ve test (0.7379'a karşı 0.7528) sonuçlarında mevcut yapılandırma (derinlik 4, 300 ağaç) daha iyi, üstelik demo senaryosundaki ana vaka boşalıyordu. Kanıta dayanarak derinlik 4, 300 ağaçlık modelde kalındı.
 
 ---
 
@@ -98,7 +98,7 @@ Gerçek yaptırım listeleri (BM Güvenlik Konseyi, OFAC, AB, MASAK'ın malvarl�
 
 - Faz 1 (Güvenlik): 9/9 ✅
 - Faz 2 (Model): ✅ Canlı sistemle aynı özelliklerle yeniden eğitildi (test AP 0.7528, ROC-AUC 0.9569)
-- Faz 3 (Demo): 6/11 ✅ (Demo çalışıyor)
+- Faz 3 (Backend ve demo): 6/11 ✅ — deterministik demo, vaka kapsamı (gelen ve giden işlemler), gerçek sonuçlardan üretilen demo metinleri; açık: KPN-106/107 uç durumları, eşzamanlılık kilidi ve 3 ertelenmiş madde
 - Faz 5 (Docs): 4/4 ✅
 
 **Durum (22 Eylül 2026):** Demo deterministik ve uçtan uca doğrulandı; 12 otomatik backend testi geçiyor.

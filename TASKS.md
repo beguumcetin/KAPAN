@@ -51,12 +51,12 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 - [x] **T3.1 Demo'da eksik hesaplar** ✓ — offshore_iban account ensure
 - [x] **T3.2 İşlem başına tek alert** ✓ — primary KPN ile alert oluştur
 - [ ] **T3.3 KPN kurallarını düzelt** — KPN-106, 107 edge cases
-- [ ] **T3.4 Vaka alert kapsamı** — hesabın gelen işlemleri `/cases/{id}`
-- [ ] **T3.5 Demo metinleri gerçek veriden** — hardcoded risk → dynamic
-- [x] **T3.6 Demo tekrarlanabilirliği** ✓ — cleanup + fixed timestamps
+- [x] **T3.4 Vaka alert kapsamı** ✓ — gönderen VEYA alıcı; vaka listesi de aynı kapsamda (f51aa0e)
+- [x] **T3.5 Demo metinleri gerçek veriden** ✓ — adım metinleri analiz sonuçlarından üretiliyor (8a16a1d)
+- [x] **T3.6 Demo tekrarlanabilirliği** ✓ — sabit senaryo saati + önceki demo kayıtlarını temizleme; 4 farklı duvar saatinde aynı sonuç (8a16a1d)
 - [ ] **T3.7 Eşzamanlılık** — graph_engine locking
 - [ ] **T3.8-T3.10** — simulation, stats, case uniqueness (deferred)
-- [x] **T3.11 Uçtan uca test** ✓ — Demo başarılı (2.58s, 4 KPN, 2 alert)
+- [x] **T3.11 Uçtan uca test** ✓ — 22 Eylül: 16 işlem, 9 alert, 6 KPN kodu, analiz 0.35 sn; ekran mesajları kayıtlarla tutarlı
 
 ## FAZ 4 — Frontend (Kısmi)
 
