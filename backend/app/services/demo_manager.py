@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from fastapi import WebSocket
+from fastapi.encoders import jsonable_encoder
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +32,23 @@ class DemoManager:
 
     async def broadcast(self, data: dict[str, Any]) -> None:
         """Tüm açık bağlantılara mesaj gönder; ölü bağlantıları temizle."""
+        # SQLAlchemy model alanları Decimal/datetime gibi json.dumps'ın doğrudan
+        # işleyemediği değerler taşıyabilir. İlk adımlar salt float iken sonraki
+        # adımlarda bağlantının sessizce düşmesini önlemek için tüm payload'ı
+        # FastAPI'nin standart encoder'ından geçiriyoruz.
+        payload = jsonable_encoder(data)
         dead: list[WebSocket] = []
         async with self._lock:
             targets = list(self._connections)
         for ws in targets:
             try:
-                await ws.send_json(data)
+                await ws.send_json(payload)
             except Exception:
+                logger.exception(
+                    "Demo WS yayını başarısız — step=%s type=%s",
+                    data.get("step"),
+                    data.get("type"),
+                )
                 dead.append(ws)
         if dead:
             async with self._lock:
