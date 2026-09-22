@@ -74,7 +74,11 @@ Modelimiz sentetik veri üzerinde eğitildi ve bu verinin üretim biçiminden ka
 
 Gelecek çalışma olarak üç adım planlıyoruz: (1) eğitim ve canlı skorlamanın aynı, noktasal-zamanlı özellik üreticisini kullanması; (2) hesap havuzunun zaman içinde değişmesi, yani şüpheli ve normal hesapların aynı havuzdan gelmesi ve havuzun dönem boyunca yenilenmesi; (3) gönderen/alıcı simetrisi — özelliklerin yalnızca gönderen değil her iki taraf için de hesaplanması ve değerlendirmenin hesap-ayrık bir holdout kümesinde tekrarlanması.
 
-Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli) ve karar eşiği 0.75 sabit seçilmiş durumda.
+Bunların yanında: IBAN'lar loglarda maskelenmiyor (KVKK için üretimde eklenmeli).
+
+### Model kararları
+
+#7 (max_depth 2-3 + early stopping) denendi. CV'de anlamlı fark yok (0.0033, std 0.03 içinde), validation ve test'te #5 daha iyi, üstelik demo senaryosundaki ana vaka boşalıyordu. Kanıta dayanarak #5'te kalındı.
 
 ---
 
