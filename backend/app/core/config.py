@@ -5,6 +5,7 @@ from functools import lru_cache
 import json
 import logging
 from pathlib import Path
+from urllib.parse import quote_plus
 
 # Relative artifact paths broke when uvicorn was started from backend/: the
 # model silently fell back to heuristic scoring and the demo produced no alerts.
@@ -48,7 +49,8 @@ class Settings(BaseSettings):
     POSTGRES_HOST: str = Field(default="localhost")
     POSTGRES_PORT: int = Field(default=5432)
     POSTGRES_USER: str = Field(default="kapan")
-    POSTGRES_PASSWORD: str = Field(default="kapan_secret")
+    # Şifre koda yazılmaz: ortam değişkeninden (ya da .env'den) okunur.
+    POSTGRES_PASSWORD: str = Field(default="")
     POSTGRES_DB: str = Field(default="kapan_db")
 
     # Redis
@@ -61,8 +63,15 @@ class Settings(BaseSettings):
     def auto_postgres_url(self) -> "Settings":
         """Docker / production'da Postgres env vars'dan DATABASE_URL otomatik üret."""
         if "sqlite" in self.DATABASE_URL and self.ENVIRONMENT == "production":
+            if not self.POSTGRES_PASSWORD:
+                raise ValueError(
+                    "ENVIRONMENT=production için POSTGRES_PASSWORD ortam değişkeni "
+                    "zorunlu (ya da DATABASE_URL'i doğrudan verin)."
+                )
+            # Şifrede @ : / gibi karakterler adresi bozmasın.
             self.DATABASE_URL = (
-                f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+                f"postgresql+asyncpg://{quote_plus(self.POSTGRES_USER)}:"
+                f"{quote_plus(self.POSTGRES_PASSWORD)}"
                 f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
             )
         return self

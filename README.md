@@ -57,6 +57,9 @@ cd kapan
 ### 2. Docker ile Tüm Servisleri Başlat
 
 ```bash
+# Veritabanı şifresi (depo kökünde, .env git'e girmez)
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+
 docker compose up --build
 ```
 
@@ -191,11 +194,11 @@ Mevcut önlemler:
 - **CORS** yalnız `ALLOWED_ORIGINS` listesine izin verir; `/ws/demo` bağlantısı `Origin` başlığıyla denetlenir.
 - **nginx** yanıtlarına `X-Content-Type-Options`, `X-Frame-Options` ve `Content-Security-Policy` eklenir (`frontend/nginx.conf`).
 - **Gizli bilgiler** `.env` dosyasında tutulur; `.env` git'e girmez (örnek: `backend/.env.example`).
+- **Veritabanı şifresi koda yazılmaz.** `ENVIRONMENT=production`'da `POSTGRES_PASSWORD` yoksa backend başlamaz; `docker compose` da değişken tanımlı değilse durur. Eski varsayılan şifre (`kapan_secret`) git geçmişinde duruyor; hiçbir veritabanında kullanılmamalıdır.
 
 Bilinen açıklar — üretimden önce kapatılmalı:
 
 - **Kimlik doğrulama ve yetkilendirme yok.** API'ye ağdan erişen herkes alarm, vaka, hesap ve izleme listesi verisini okuyabilir ve değiştirebilir.
-- **Varsayılan Postgres şifresi** (`kapan_secret`) `backend/app/core/config.py` ve `docker-compose.yml` içinde yazılı; üretimde ortam değişkeniyle değiştirilmelidir.
 - **IBAN'lar log'larda maskelenmiyor**; KVKK uyumlu bir kurulumda maskeleme eklenmelidir.
 - **SQLite'ta yabancı anahtar kısıtı** (`PRAGMA foreign_keys`) açık değil; yerel geliştirmede yetim kayıt engellenmez.
 
