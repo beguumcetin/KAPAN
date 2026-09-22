@@ -54,9 +54,9 @@ Beklenen (yaklaşık 14 saniye, 9 adım):
 - [ ] Adım 3: "8 hesaptan 7 dakikada 75.360 TL aktı. Model tepe riski 0.733 (YÜKSEK); KPN motoru: KPN-104."
 - [ ] Adım 4: gece transferi, risk 0.200 (DÜŞÜK), KPN-101
 - [ ] Adım 5: 138.000 TL çıkış, risk 0.722 (YÜKSEK), KPN-102 + KPN-103, 6 katmanlama işlemi
-- [ ] Adım 6: "KAPAN Tespiti — 16 işlem, 0.3x sn analiz" (0.33–0.39 arası normal), 6 KPN kodu, en yüksek risk 0.988
+- [ ] Adım 6: "KAPAN Tespiti — 16 işlem, … sn analiz" (~0.3–0.5 sn arası normal; süre makinenin yüküne göre oynar, skorlar ve alarmlar değişmez), 6 KPN kodu, en yüksek risk 0.988
 - [ ] Adım 7: "9 alert kaydı oluşturdu; 3 tanesi TR33...0001 hesabında (en yüksek 0.733, YÜKSEK)"
-- [ ] Bitiş ekranında analiz süresi ~0.35 s
+- [ ] Bitiş ekranında analiz süresi ~0.3–0.5 s
 
 Pencere "Canlı demo servisine bağlanılamadı" derse: backend ayakta mı (`/health`) ve
 frontend `npm run dev` ile mi çalışıyor, kontrol edin.
@@ -112,7 +112,7 @@ Süre: ______
   artıyor, sonunda izleme listesine takılıyor.
 - 8 smurfing işleminin hepsi alarm üretmiyor; risk her transferde yükseliyor, son ikisi
   alarm veriyor.
-- Süre: analizin kendisi **~0.35 saniye**. Ekrandaki ~14 saniye sunum için konan
+- Süre: analizin kendisi **~0.3–0.5 saniye** (ekranda görünen değeri söyleyin). Ekrandaki ~14 saniye sunum için konan
   beklemelerdir.
 - Metrikler sentetik veri üzerindedir; sınırlamalar jüri dokümanında
   (`outputs/Hocaya_Sunacagin_Dokuman.md`).
