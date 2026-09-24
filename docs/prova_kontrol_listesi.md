@@ -1,13 +1,15 @@
 # KAPAN — Prova Kontrol Listesi
 
-Jüri sunumu öncesi uçtan uca prova. Beklenen değerler 22 Eylül 2026'daki doğrulanmış
+Jüri sunumu öncesi uçtan uca prova. Beklenen değerler 24 Eylül 2026'da doğrulanmış
 koşulardan alınmıştır; demo sabit bir senaryo saatiyle çalıştığı için her provada aynı
-sonucu vermelidir. Farklı bir sayı görürseniz sunuma geçmeden nedenini bulun.
+skorları/alarmları vermelidir. Farklı bir sayı görürseniz sunuma geçmeden nedenini bulun.
 
 Süre ölçümü: her bölümün sonundaki kutuya provadaki sürenizi yazın.
 
 **Sunum akışı:** Demo → Alert Yönetimi (Kanban) → Vaka dosyası → Analist kararı.
-Dashboard'un 24 saatlik bölümleri sunumda gösterilmez (bkz. "Sunumda göstermeyin").
+Dashboard'un 24 saatlik bölümleri (trend grafiği, sayaçlar) **yalnızca demo
+2026-09-30 04:15 UTC'den (TR saatiyle 07:15) önce çalıştırılmışsa** dolu görünür —
+bkz. "Demo tarihinin tazeliği".
 
 ---
 
@@ -121,18 +123,32 @@ Süre: ______
 - Metrikler sentetik veri üzerindedir; sınırlamalar jüri dokümanında
   (`outputs/Hocaya_Sunacagin_Dokuman.md`).
 
-## Sunumda göstermeyin
+## Demo tarihinin tazeliği
 
-Demo sabit bir tarihte çalışır (senaryo saati 21–22 Eylül 2026); bu, sonuçların her
-provada aynı çıkmasını sağlar. Ancak "son 24 saat"e bakan ekranlar gerçek saate göre
-hesaplar ve 23 Eylül sabahından itibaren pencerede demo işlemi kalmaz. Bu yüzden demo
-çalıştırıldıktan sonra bile şunlar boş ya da sıfır görünür:
+Demo senaryosu sabit takvim tarihlerinde çalışır (`backend/app/api/routes/demo.py`,
+`DEMO_SMURFING_START` = 2026-09-28 15:00 UTC, `DEMO_NIGHT_TIME` = 2026-09-29 03:12 UTC).
+Bu, **göreli değil sabit**: gece transferi KPN-101 kuralının gerçek saat aralığı
+(02:00–05:00) kontrolüne girsin diye literal olarak gece saatinde olmak zorunda —
+"şimdiye göre 12 saat önce" gibi göreli bir zamana çevrilemez.
 
-- Dashboard: **24 Saatlik Risk Trendi** ("Son 24 saatte işlem yok"), **Toplam İşlem
-  (24s)**, **Riskli İşlem**, **Ortalama Risk Skoru** göstergesi ve risk dağılımı
-- Analytics: **Canlı Çalışma Karşılaştırması** kartı
+Sonuç: "son 24 saat"e bakan ekranlar (Dashboard'un 24 Saatlik Risk Trendi, Toplam
+İşlem, Riskli İşlem, Ortalama Risk Skoru göstergesi; Analytics'in Canlı Çalışma
+Karşılaştırması kartı) yalnızca demo şu pencerede çalıştırılmışsa dolu görünür:
 
-Dashboard'da normal görünenler (pencereye bağlı değil): Aktif Alert, KPN Kod
+**2026-09-29 04:15 UTC (`DEMO_WINDOW_AS_OF`) ile 2026-09-30 04:15 UTC arası**
+(Türkiye saatiyle 29 Eylül 07:15 – 30 Eylül 07:15).
+
+Bu pencerenin dışında demoyu çalıştırırsanız — ya da hiç çalıştırmazsanız — yukarıdaki
+kartlar boş/sıfır kalır; diğer her şey (Kanban, vaka dosyaları, izleme listesi,
+Alert Yönetimi, Analytics'in offline metrikleri) etkilenmez.
+
+**Sunum tarihi 30 Eylül'ü geçerse:** `demo.py`'deki dört `DEMO_*` sabitini ve
+`backend/tests/test_demo_determinism.py`'deki karşılık gelen değerleri sunum
+tarihine yakın yeni bir takvim tarihine taşıyın (aynı göreli yapıyı koruyarak:
+öğleden sonra smurfing → ertesi gün 03:12 gece transferi → +12 dk çıkış), testleri
+ve demoyu uçtan uca (POST /api/v1/simulation/demo + WebSocket adımları + alert kayıtları) tekrar doğrulayıp bu bölümü güncelleyin.
+
+Dashboard'da pencereden bağımsız, her zaman normal görünenler: Aktif Alert, KPN Kod
 Dağılımı, Canlı İşlem Akışı, Model AUC.
 
 ## Sunum sırasında yapmayın

@@ -73,10 +73,15 @@ WATCHLISTED_EXIT_IBAN = EXIT_IBANS[0]
 # sonra, büyük transfer ise ertesi gece 03:12'de gerçekleşir. Modelin kayan
 # penceresi de bu mantıksal saate göre okunur; böylece sabah/gece yapılan jüri
 # provası aynı özellik vektörünü üretir.
-DEMO_SMURFING_START = datetime(2026, 9, 21, 15, 0, 0)
-DEMO_NIGHT_TIME = datetime(2026, 9, 22, 3, 12, 0)
+# UTC, naive (bkz. app.core.database/datetime.utcnow kullanımı). Gece transferi
+# literal olarak 02:00-05:00 aralığında olmalı — KPN-101 gerçek saat diliminden
+# tetiklenir (graph_engine._night_tx_ratio), "şimdiye göre N saat önce" değil.
+# Bu yüzden tarihler göreli değil, takvime sabit: sunum tarihine yakın tutulup
+# periyodik olarak ileri alınmalı (bkz. TASKS.md — demo tarihi tazeleme).
+DEMO_SMURFING_START = datetime(2026, 9, 28, 15, 0, 0)
+DEMO_NIGHT_TIME = datetime(2026, 9, 29, 3, 12, 0)
 DEMO_EXIT_TIME = DEMO_NIGHT_TIME + timedelta(minutes=12)
-DEMO_WINDOW_AS_OF = datetime(2026, 9, 22, 4, 15, 0)
+DEMO_WINDOW_AS_OF = datetime(2026, 9, 29, 4, 15, 0)
 
 # ── Demo adımları ─────────────────────────────────────────────────────────────
 

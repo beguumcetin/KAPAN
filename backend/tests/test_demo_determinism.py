@@ -13,8 +13,8 @@ from app.services.sliding_window import SlidingWindowManager
 
 
 def test_demo_timeline_is_fixed_and_preserves_story_order():
-    assert DEMO_SMURFING_START == datetime(2026, 9, 21, 15, 0)
-    assert DEMO_NIGHT_TIME == datetime(2026, 9, 22, 3, 12)
+    assert DEMO_SMURFING_START == datetime(2026, 9, 28, 15, 0)
+    assert DEMO_NIGHT_TIME == datetime(2026, 9, 29, 3, 12)
     assert DEMO_EXIT_TIME - DEMO_NIGHT_TIME == timedelta(minutes=12)
     assert DEMO_WINDOW_AS_OF > DEMO_EXIT_TIME > DEMO_NIGHT_TIME > DEMO_SMURFING_START
 
@@ -40,9 +40,9 @@ async def test_fixed_window_returns_same_result_at_different_wall_clock_times():
     # Wall clock is intentionally irrelevant: every replay uses the scenario's
     # logical reference time.
     for _wall_clock in (
-        datetime(2026, 9, 22, 8, 0),
-        datetime(2026, 9, 22, 17, 45),
-        datetime(2026, 9, 23, 1, 30),
+        datetime(2026, 9, 29, 8, 0),
+        datetime(2026, 9, 29, 17, 45),
+        datetime(2026, 9, 30, 1, 30),
     ):
         await manager.clear_accounts(("TR-DEMO-A", "TR-DEMO-B"))
         await manager.add_transaction(tx, as_of=DEMO_WINDOW_AS_OF)
