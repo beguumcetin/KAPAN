@@ -3,8 +3,6 @@
 // sözleşmeye uymak zorunda, ayrışırlarsa tsc hata verir.
 
 import type {
-  AccountProfileView,
-  AlertView,
   NetworkGraphView,
   ShadowComparisonView,
   TransactionView,
@@ -41,66 +39,6 @@ export const mockTransactions: TransactionView[] = [
   { id: "tx-008", sender_iban: MOCK_IBANS.MULE_5, receiver_iban: MOCK_IBANS.STATION, amount: 49_800, channel: "EFT",    risk_score: 0.96, kpn_codes: ["KPN-104","KPN-101","KPN-999"], severity: "CRITICAL", created_at: ago(30) },
   { id: "tx-009", sender_iban: MOCK_IBANS.MULE_6, receiver_iban: MOCK_IBANS.STATION, amount: 48_000, channel: "INTERNET", risk_score: 0.87, kpn_codes: ["KPN-104"],      severity: "HIGH",     created_at: ago(38) },
   { id: "tx-010", sender_iban: MOCK_IBANS.MULE_7, receiver_iban: MOCK_IBANS.STATION, amount: 47_500, channel: "EFT",    risk_score: 0.85, kpn_codes: ["KPN-104","KPN-106"], severity: "HIGH",   created_at: ago(45) },
-];
-
-export const mockAlerts: AlertView[] = [
-  {
-    id: "alert-001", transaction_id: "tx-001", kpn_code: "KPN-104",
-    kpn_description: "Smurfing deseni tespit edildi — 50.000 TL eşiğinin altında bölünmüş işlemler",
-    severity: "CRITICAL", status: "OPEN", risk_score: 0.94,
-    account_iban: MOCK_IBANS.MULE_1,
-    explanation: "Risk skoru: 0.940. Öne çıkan özellikler: fan_out_score=+4.66, fan_in_score=+2.36.",
-    shap_values: { fan_out_score: 4.66, fan_in_score: 2.36, community_id: -0.93, log_amount: -0.78, weekend_ratio: 0.61 } as Record<string, number>,
-    analyst_note: null, assigned_to: null, created_at: ago(2),
-  },
-  {
-    id: "alert-002", transaction_id: "tx-004", kpn_code: "KPN-101",
-    kpn_description: "Gece yarısı anomalisi — 02:00-05:00 arası yüksek işlem yoğunluğu",
-    severity: "HIGH", status: "INVESTIGATING", risk_score: 0.88,
-    account_iban: MOCK_IBANS.MULE_3,
-    explanation: "Risk skoru: 0.880. Gece saatlerinde tekrarlayan yüksek tutarlı işlemler.",
-    shap_values: { night_tx_ratio: 3.12, fan_out_score: 1.45, structuring_score: 0.98, log_amount: 0.72, inter_tx_variance: -0.55 } as Record<string, number>,
-    analyst_note: "Hesap sahibi ile irtibat kuruldu, yanıt bekleniyor.", assigned_to: "analyst_ayse",
-    created_at: ago(12),
-  },
-  {
-    id: "alert-003", transaction_id: "tx-008", kpn_code: "KPN-999",
-    kpn_description: "Kritik risk skoru — otomatik eskalasyon",
-    severity: "CRITICAL", status: "OPEN", risk_score: 0.96,
-    account_iban: MOCK_IBANS.MULE_5,
-    explanation: "Risk skoru: 0.960. KPN-104, KPN-101, KPN-999 eş zamanlı tetiklendi.",
-    shap_values: { fan_out_score: 5.12, structuring_score: 2.34, night_tx_ratio: 1.87, pagerank: 0.92, log_amount: -0.44 } as Record<string, number>,
-    analyst_note: null, assigned_to: null, created_at: ago(30),
-  },
-  {
-    id: "alert-004", transaction_id: "tx-005", kpn_code: "KPN-103",
-    kpn_description: "İstasyon hesap — para giriş çıkış farkı %15 altında",
-    severity: "HIGH", status: "OPEN", risk_score: 0.82,
-    account_iban: MOCK_IBANS.STATION,
-    explanation: "Risk skoru: 0.820. İstasyon hesap kalıbı — 8 farklı hesaptan para toplanıyor.",
-    shap_values: { station_score: 4.11, fan_in_score: 3.22, betweenness_centrality: 1.44, degree_centrality: 0.98, net_flow: -0.67 } as Record<string, number>,
-    analyst_note: null, assigned_to: null, created_at: ago(15),
-  },
-  {
-    id: "alert-005", transaction_id: "tx-010", kpn_code: "KPN-106",
-    kpn_description: "Davranışsal sapma — baseline profilden belirgin farklılık",
-    severity: "MEDIUM", status: "INVESTIGATING", risk_score: 0.65,
-    account_iban: MOCK_IBANS.MULE_7,
-    explanation: "Risk skoru: 0.650. Ortalama işlem tutarı baseline'ın 8.3 katı.",
-    shap_values: { amount_vs_baseline_ratio: 2.44, new_counterparty_ratio: 1.22, geo_dispersion_score: 0.88, fan_out_score: 0.55, log_amount: -0.33 } as Record<string, number>,
-    analyst_note: "Hesap 3 ay önce açılmış, hızlı işlem artışı.", assigned_to: "analyst_mehmet",
-    created_at: ago(45),
-  },
-  {
-    id: "alert-006", transaction_id: "tx-002", kpn_code: "KPN-104",
-    kpn_description: "Smurfing deseni",
-    severity: "HIGH", status: "CLOSED", risk_score: 0.88,
-    account_iban: MOCK_IBANS.MULE_2,
-    explanation: "Risk skoru: 0.880.",
-    shap_values: { fan_out_score: 3.55, fan_in_score: 1.88, log_amount: -0.66, structuring_score: 0.44, degree_centrality: 0.22 } as Record<string, number>,
-    analyst_note: "Yanlış pozitif — müşteri doğrulandı.", assigned_to: "analyst_ayse",
-    created_at: ago(60),
-  },
 ];
 
 export const mockNetworkGraph: NetworkGraphView = {

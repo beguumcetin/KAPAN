@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import AlertCard from "@/components/AlertCard";
 import AlertModal from "@/components/AlertModal";
+import { ErrorState } from "@/components/ui/error-state";
 
 /**
  * Sütunlar iş akışı durumudur, risk seviyesi değil — nötr kenarlık taşırlar.
@@ -93,6 +94,14 @@ export default function AlertsPage() {
         </div>
       )}
 
+      {error && alerts.length === 0 ? (
+        <ErrorState
+          title="Alert verisi yüklenemedi"
+          detail={error}
+          onRetry={() => void fetchAlerts({ size: "50" })}
+        />
+      ) : (
+      <>
       {error && (
         <div className="flex items-center gap-3 rounded-lg border border-danger/30 bg-danger/5 px-4 py-2 text-xs text-danger">
           <AlertCircle size={13} className="shrink-0" />
@@ -134,6 +143,8 @@ export default function AlertsPage() {
           );
         })}
       </div>
+      </>
+      )}
 
       {/* Detail modal */}
       <Dialog open={!!activeAlert} onOpenChange={(open) => !open && setActiveAlert(null)}>

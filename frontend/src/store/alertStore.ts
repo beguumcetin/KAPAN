@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { toAlertViews } from "@/lib/adapters";
-import { mockAlerts } from "@/lib/mockData";
 import { useDataSourceStore } from "@/store/dataSourceStore";
 import type { AlertUpdate } from "@/types/api";
 import type { AlertView } from "@/types/view";
@@ -24,7 +23,7 @@ interface AlertStore {
 const ENDPOINT = "alerts";
 
 export const useAlertStore = create<AlertStore>((set, get) => ({
-  // Demo verisiyle DEĞİL, boş başlar. Mock yalnızca API hatasında yüklenir.
+  // Boş başlar. API hatasında da boş kalır — uydurma veri gösterilmez.
   alerts: [],
   total: 0,
   loading: false,
@@ -39,7 +38,8 @@ export const useAlertStore = create<AlertStore>((set, get) => ({
       useDataSourceStore.getState().reportSuccess(ENDPOINT);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      set({ alerts: mockAlerts, total: mockAlerts.length, loading: false, error: message });
+      // Uydurma yedek yok: liste boşalır, error alanı ekrana hata gösterir.
+      set({ alerts: [], total: 0, loading: false, error: message });
       useDataSourceStore.getState().reportFailure(ENDPOINT, message);
     }
   },
