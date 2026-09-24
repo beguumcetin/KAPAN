@@ -71,6 +71,14 @@ export default function Dashboard() {
     refetchInterval: 5_000,
   });
 
+  // Rozet sağlık ucundan: API kapalıyken "Sistem Aktif" göstermek yanlış sinyaldi.
+  const { data: healthData, isError: healthError, isLoading: healthLoading } = useQuery({
+    queryKey: ["health"],
+    queryFn: () => api.getHealth(),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+
   const { data: timeseries } = useQuery({
     queryKey: ["timeseries"],
     queryFn: () =>
@@ -94,6 +102,14 @@ export default function Dashboard() {
       ),
     refetchInterval: 3_000,
   });
+
+  const health = healthError
+    ? { label: "Çevrimdışı", variant: "danger" as const, dot: "bg-danger" }
+    : healthLoading || !healthData
+      ? { label: "Kontrol ediliyor…", variant: "neutral" as const, dot: "bg-slate-500" }
+      : !healthData.model.loaded
+        ? { label: "Model yüklenmedi", variant: "warning" as const, dot: "bg-warning" }
+        : { label: "Sistem Aktif", variant: "success" as const, dot: "bg-safe animate-pulse" };
 
   const s = stats?.data ?? emptyDashboardView;
   // API'ye ulaşılamadıysa sıfır göstermek de yanıltıcı olur ("0 açık alarm").
@@ -127,9 +143,9 @@ export default function Dashboard() {
           <h1 className="text-xl font-bold text-slate-100">AML Analiz Paneli</h1>
           <p className="text-xs text-slate-500 mt-0.5">Son güncelleme: {new Date().toLocaleTimeString("tr-TR")}</p>
         </div>
-        <Badge variant="success" className="text-xs gap-1.5 px-3 py-1.5">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-safe animate-pulse" />
-          Sistem Aktif
+        <Badge variant={health.variant} className="text-xs gap-1.5 px-3 py-1.5">
+          <span className={`inline-block w-1.5 h-1.5 rounded-full ${health.dot}`} />
+          {health.label}
         </Badge>
       </div>
 

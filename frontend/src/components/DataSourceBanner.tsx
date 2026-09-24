@@ -4,8 +4,10 @@ import { useDataSourceStore } from "@/store/dataSourceStore";
 import { useAlertStore } from "@/store/alertStore";
 
 /**
- * API'ye ulaşılamadığında ekranın demo verisi gösterdiğini açıkça belirtir.
- * Bayrak `lib/fetchWithFallback.ts` ve `store/alertStore.ts` tarafından çekilir.
+ * API'ye ulaşılamadığında görünür. Ekranlar artık uydurma yedek veri
+ * göstermiyor (kartlar "yüklenemedi" durumuna geçiyor), bu yüzden şerit
+ * yalnız bağlantı sorununu bildirir. Bayrak `lib/fetchWithFallback.ts` ve
+ * `store/alertStore.ts` tarafından çekilir.
  */
 export default function DataSourceBanner() {
   const queryClient = useQueryClient();
@@ -25,7 +27,7 @@ export default function DataSourceBanner() {
     <div className="flex items-center gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning">
       <AlertTriangle size={14} className="shrink-0" />
       <span className="font-medium">
-        Demo verisi gösteriliyor — API'ye bağlanılamadı
+        API'ye bağlanılamadı — veriler güncel değil
       </span>
       {lastError && (
         <span className="truncate font-mono text-[11px] text-warning/70">{lastError}</span>

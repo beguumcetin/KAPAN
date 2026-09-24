@@ -151,23 +151,3 @@ export const mockShadowComparison: ShadowComparisonView = {
   legacy_f1: 0.694,
 };
 
-export const mockAccountProfile: AccountProfileView = {
-  iban: MOCK_IBANS.STATION,
-  risk_score: 0.89,
-  is_flagged: true,
-  flagged_at: ago(15),
-  flag_reason: "İstasyon hesap kalıbı — KPN-103",
-  baseline_profile: {
-    avg_tx_amount: 5_200,
-    avg_daily_tx_count: 2.3,
-    primary_channel: "EFT",
-    known_receivers: [MOCK_IBANS.RECIPIENT_1, MOCK_IBANS.RECIPIENT_2],
-  },
-  total_alerts: 4,
-  open_alerts: 2,
-  risk_history: Array.from({ length: 30 }, (_, i) => ({
-    date: new Date(Date.now() - (29 - i) * 86_400_000).toISOString().slice(0, 10),
-    risk_score: parseFloat((0.2 + (i / 30) * 0.7 + (Math.random() - 0.5) * 0.1).toFixed(3)),
-  })),
-  recent_transactions: mockTransactions.slice(0, 6),
-};

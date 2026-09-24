@@ -300,6 +300,20 @@ export interface SanctionsScreening {
   matches: SanctionsMatch[];
 }
 
+export interface HealthResponse {
+  status: string;
+  version: string;
+  environment: string;
+  model: {
+    loaded: boolean;
+    feature_count: number;
+    expected_features: number;
+    artifact_found?: boolean;
+    metrics_found?: boolean;
+  };
+  database?: string;
+}
+
 export interface WatchlistEntry {
   iban: string;
   list_name: string;

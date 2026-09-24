@@ -12,6 +12,8 @@ export default defineConfig({
     proxy: {
       // Sonda "/" şart: "/api" anahtarı "/api-docs" sayfasını da backend'e yolluyordu.
       "/api/": { target: "http://localhost:8000", changeOrigin: true },
+      // /health API öneki altında değil; rozet bunu okuyor.
+      "/health": { target: "http://localhost:8000", changeOrigin: true },
       "/ws": { target: "ws://localhost:8000", ws: true },
     },
   },

@@ -16,7 +16,6 @@ import {
 import { emptyAccountProfileView, emptyNetworkGraphView } from "@/lib/emptyViews";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
-import { mockAccountProfile } from "@/lib/mockData";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, KpnBadge, SeverityBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,6 @@ import ShapWaterfall from "@/components/ShapWaterfall";
 import NetworkGraph from "@/components/NetworkGraph";
 import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
 import { CHART, RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
-import { mockAlerts } from "@/lib/mockData";
 
 function WatchlistToggle({ iban }: { iban: string }) {
   const queryClient = useQueryClient();
@@ -75,13 +73,13 @@ export default function AccountProfile() {
       fetchWithFallback(
         "accounts/profile",
         async () => toAccountProfileView(await api.getAccountProfile(iban!)),
-        { fallback: mockAccountProfile, emptyValue: emptyAccountProfileView(iban ?? "") },
+        // Uydurma yedek yok: API'ye ulaşılamazsa hata gösterilir.
+        { fallback: emptyAccountProfileView(iban ?? ""), emptyValue: emptyAccountProfileView(iban ?? "") },
       ),
     enabled: !!iban,
   });
 
-  // Bu iki blok eskiden API'den bağımsız olarak mockTransactions/mockAlerts
-  // render ediyordu; artık hesaba göre filtrelenmiş canlı veriden besleniyor.
+  // Hesaba göre filtrelenmiş canlı veri; API'ye ulaşılamazsa hata gösterilir.
   const { data: txResult } = useQuery({
     queryKey: ["account-transactions", iban],
     queryFn: () =>
@@ -101,10 +99,7 @@ export default function AccountProfile() {
       fetchWithFallback(
         "alerts",
         async () => toAlertViews(await api.listAlerts({ account_iban: iban!, size: "4" })),
-        {
-          fallback: mockAlerts.filter((a) => a.account_iban === iban).slice(0, 4),
-          emptyValue: [],
-        },
+        { fallback: [], emptyValue: [] },
       ),
     enabled: !!iban,
   });
@@ -128,6 +123,8 @@ export default function AccountProfile() {
   const p = profile?.data ?? emptyAccountProfileView(iban ?? "");
   const transactions = txResult?.data ?? [];
   const alerts = alertResult?.data ?? [];
+  const profileDown = profile?.source === "mock";
+  const alertsDown = alertResult?.source === "mock";
   const shapAlert = alerts[0];
 
   const color = riskColor(p.risk_score);
@@ -178,6 +175,10 @@ export default function AccountProfile() {
           {/* Risk score card */}
           <Card>
             <CardContent className="pt-5 text-center">
+              {profileDown ? (
+                <ErrorState title="Hesap verisi yüklenemedi" detail={profile?.error ?? "API'ye ulaşılamadı."} />
+              ) : (
+              <>
               <div className="text-6xl font-black mb-1" style={{ color }}>
                 {Math.round(p.risk_score * 100)}
               </div>
@@ -193,6 +194,8 @@ export default function AccountProfile() {
                   <p className="text-xl font-bold text-danger mt-0.5">{p.open_alerts}</p>
                 </div>
               </div>
+              </>
+              )}
             </CardContent>
           </Card>
 
@@ -200,7 +203,10 @@ export default function AccountProfile() {
           <Card>
             <CardHeader><CardTitle>Baseline Profil</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {[
+              {profileDown ? (
+                <ErrorState title="Profil yüklenemedi" detail={profile?.error ?? "API'ye ulaşılamadı."} />
+              ) : (
+              [
                 ["Ort. İşlem", formatTRY(p.baseline_profile.avg_tx_amount)],
                 ["Günlük İşlem", p.baseline_profile.avg_daily_tx_count.toFixed(1)],
                 ["Birincil Kanal", p.baseline_profile.primary_channel],
@@ -210,7 +216,7 @@ export default function AccountProfile() {
                   <span className="text-slate-500">{k}</span>
                   <span className="text-slate-200 font-mono text-xs">{v}</span>
                 </div>
-              ))}
+              )))}
             </CardContent>
           </Card>
 
@@ -218,7 +224,9 @@ export default function AccountProfile() {
           <Card>
             <CardHeader><CardTitle>Son Alertler</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {alerts.length === 0 ? (
+              {alertsDown ? (
+                <ErrorState title="Alertler yüklenemedi" detail={alertResult?.error ?? "API'ye ulaşılamadı."} />
+              ) : alerts.length === 0 ? (
                 <EmptyState
                   title="Alert yok"
                   hint="Bu hesap için henüz uyarı üretilmedi."
@@ -243,6 +251,9 @@ export default function AccountProfile() {
           <Card>
             <CardHeader><CardTitle>30 Günlük Risk Geçmişi</CardTitle></CardHeader>
             <CardContent>
+              {profileDown ? (
+                <ErrorState title="Risk geçmişi yüklenemedi" detail={profile?.error ?? "API'ye ulaşılamadı."} />
+              ) : (
               <ResponsiveContainer width="100%" height={160}>
                 <LineChart data={riskHistory} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
@@ -260,6 +271,7 @@ export default function AccountProfile() {
                   />
                 </LineChart>
               </ResponsiveContainer>
+              )}
             </CardContent>
           </Card>
 

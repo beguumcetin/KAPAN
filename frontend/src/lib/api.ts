@@ -1,4 +1,5 @@
 import type {
+  HealthResponse,
   WatchlistCreate,
   WatchlistEntry,
   WatchlistResponse,
@@ -38,8 +39,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${V1}${path}`, {
+async function request<T>(path: string, options?: RequestInit, base: string = V1): Promise<T> {
+  const res = await fetch(`${base}${path}`, {
     headers: { "Content-Type": "application/json", ...options?.headers },
     ...options,
   });
@@ -55,6 +56,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // Sağlık ucu /api/v1 altında değil.
+  getHealth: () => request<HealthResponse>("/health", undefined, API_BASE),
   // Transactions
   analyzeTransaction: (body: unknown) =>
     request<TransactionScoreResponse>("/transactions/analyze", {
