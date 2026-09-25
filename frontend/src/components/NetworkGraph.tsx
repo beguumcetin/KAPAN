@@ -19,6 +19,8 @@ interface NetworkGraphProps {
    * güncellenir (kaydırıcı saniyede birkaç kez değişebiliyor).
    */
   visibleMaxAgeHours?: number | null;
+  /** Küçük profil kartlarında grafiği kapatmaması için açıklama kutusunu gizler. */
+  showLegend?: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ const nodeColor = (n: GraphNode) => riskColor(n.risk_score);
 
 export default function NetworkGraph({
   nodes, links, onNodeClick, selectedId,
-  sizeBy = "type", focusId = null, visibleMaxAgeHours = null,
+  sizeBy = "type", focusId = null, visibleMaxAgeHours = null, showLegend = true,
 }: NetworkGraphProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const simRef = useRef<d3.Simulation<GraphNode, GraphLink> | null>(null);
@@ -156,11 +158,11 @@ export default function NetworkGraph({
       .attr("stroke-opacity", (d) => selectedId === d.id ? 1 : 0.6);
 
     node.append("text")
-      .text((d) => Math.round(d.risk_score * 100))
+      .text((d) => `${Math.round(d.risk_score * 100)}%`)
       .attr("text-anchor", "middle").attr("dominant-baseline", "middle")
       .attr("fill", CHART.fg)
-      // Projeksiyon okunabilirliği için taban 14px.
-      .attr("font-size", (d) => Math.max(14, nodeRadius(d) * 0.55))
+      // Yüzde işareti de düğümün içinde kalsın diye küçük düğümlerde ölçeklenir.
+      .attr("font-size", (d) => Math.max(10, nodeRadius(d) * 0.45))
       .attr("font-weight", "700").attr("font-family", "Inter,sans-serif")
       .attr("pointer-events", "none");
 
@@ -227,7 +229,7 @@ export default function NetworkGraph({
     <div className="relative w-full h-full">
       <svg ref={svgRef} className="w-full h-full" />
       {/* Legend — renk risk seviyesini gösterir, metin etiketi ile birlikte */}
-      <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-lg border border-edge bg-surface-1/90 p-3 text-[11px] backdrop-blur-sm">
+      {showLegend && <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-lg border border-edge bg-surface-1/90 p-3 text-[11px] backdrop-blur-sm">
         {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const).map((level) => (
           <div key={level} className="flex items-center gap-2">
             <span
@@ -240,7 +242,7 @@ export default function NetworkGraph({
         <div className="mt-1.5 border-t border-edge-strong pt-1.5 text-fg-subtle">
           Düğüm içi sayı = risk · Kenar kalınlığı = tutar
         </div>
-      </div>
+      </div>}
       {/* Zoom hint */}
       <div className="absolute top-3 right-3 rounded bg-surface-1/70 px-2 py-1 text-[10px] text-fg-subtle">
         Kaydır: zoom · Sürükle: taşı · Tıkla: seç

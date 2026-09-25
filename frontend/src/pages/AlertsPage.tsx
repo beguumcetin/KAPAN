@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import AlertCard from "@/components/AlertCard";
 import AlertModal from "@/components/AlertModal";
 import { ErrorState } from "@/components/ui/error-state";
+import { alertPriority } from "@/lib/alertPriority";
 
 /**
  * Sütunlar iş akışı durumudur, risk seviyesi değil — nötr kenarlık taşırlar.
@@ -73,7 +74,13 @@ export default function AlertsPage() {
   }, [fetchAlerts]);
 
   const byStatus = (status: Alert["status"]) =>
-    alerts.filter((a) => a.status === status);
+    alerts
+      .filter((a) => a.status === status)
+      .sort((a, b) => alertPriority(b).score - alertPriority(a).score);
+
+  const highestPriority = [...alerts]
+    .filter((a) => a.status === "OPEN" || a.status === "INVESTIGATING")
+    .sort((a, b) => alertPriority(b).score - alertPriority(a).score)[0];
 
   const moveAlert = (id: string, newStatus: Alert["status"]) => {
     updateAlert(id, { status: newStatus });
@@ -87,6 +94,17 @@ export default function AlertsPage() {
         <Badge variant="warning">{alerts.filter((a) => a.status === "INVESTIGATING").length} İnceleniyor</Badge>
         <Badge variant="outline">{alerts.length} toplam</Badge>
       </div>
+      <p className="-mt-3 text-xs text-fg-subtle">
+        Alarm kartları kanıta göre önceliklendirilir; durum değişimi analist iş akışını ve denetim izini günceller.
+      </p>
+
+      {highestPriority && (
+        <div className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-fg-muted">
+          <span className="font-semibold text-warning">Önce incele:</span>{" "}
+          <span className="font-mono text-fg">{highestPriority.kpn_code}</span> · Öncelik {alertPriority(highestPriority).score}/100
+          <span className="text-fg-subtle"> — {alertPriority(highestPriority).reasons.join(", ")}</span>
+        </div>
+      )}
 
       {(openError || opening) && (
         <div className="flex items-center gap-3 rounded-lg border border-edge bg-surface-1 px-4 py-2 text-xs text-fg-muted">

@@ -20,12 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.models.account import Account
 from app.models.alert import Alert, AlertStatus, Case
+from app.models.audit_event import AuditEvent  # Model metadata'sına kaydolur.
 from app.models.transaction import Transaction
 from app.models.watchlist import WatchlistEntry
 from app.schemas.alert import AlertRead
 from app.services.account_graph import get_cached_account_graph
 from app.services.case_narrative import build_primary_reason, build_shap_reasons
 from app.services.explainer import _ALL_RULES
+from app.services.audit import record_audit_event
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 
@@ -526,6 +528,22 @@ async def update_case(
             "timestamp": datetime.utcnow().isoformat(),
         })
         case.notes = notes
+
+    if any(value is not None for value in (
+        payload.status, payload.analyst_id, payload.summary, payload.verdict, payload.note,
+    )):
+        await record_audit_event(
+            db,
+            entity_type="case",
+            entity_id=str(case.id),
+            action="case_decision_updated",
+            actor=payload.analyst_id or case.analyst_id or "analyst",
+            detail={
+                "status": case.status,
+                "verdict": payload.verdict,
+                "has_note": payload.note is not None,
+            },
+        )
 
     await db.flush()
     # Query(...) varsayılanları yalnızca HTTP katmanında çözülür; doğrudan

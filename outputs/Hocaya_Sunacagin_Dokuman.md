@@ -5,13 +5,13 @@
 
 ## 📋 ÖZET
 
-**KAPAN**, gerçek zamanlı işlem akışlarında finansal dolandırıcılık ağlarını tespit eden **AML (Anti-Money Laundering) karar destek sistemidir.**
+**KAPAN**, işlem bazlı anlık analiz akışında finansal dolandırıcılık örüntülerini değerlendiren **AML (Anti-Money Laundering) karar destek sistemidir.**
 
 - **Teknoloji**: XGBoost (makine öğrenmesi) + NetworkX (ağ analizi) + SHAP (açıklanabilirlik)
 - **Özellik**: 24 özellik (canlı sistemle aynı, noktasal-zamanlı tanım)
-- **Performans (test)**: AP 0.7528, ROC-AUC 0.9569; eşik 0.55'te recall %61, precision %90
-- **Analiz süresi**: 16 işlem 0.35 saniyede (canlı demo; ekrandaki akış sunum için yavaşlatılmıştır)
-- **KPN kuralları**: 10 kural — 8 dolandırıcılık tipolojisi, izleme listesi eşleşmesi (KPN-110) ve kritik model skoru (KPN-999)
+- **Performans (sentetik test)**: AP 0.7528, ROC-AUC 0.9569; eşik 0.55'te recall %60,80, precision %89,71
+- **Analiz süresi**: Demo çalışması her analiz için süre ölçümü üretir; bağımsız latency benchmarkı bulunmamaktadır.
+- **KPN kuralları**: 10 aktif kural — 8 AML tipolojisi, iç izleme listesi eşleşmesi (KPN-110) ve kritik model skoru (KPN-999)
 
 ---
 
@@ -22,7 +22,7 @@ Dolandırıcılık ağları giderek sofistike:
 2. **Gece anomalisi**: 03:12'de 142.500 TL (saatsel anomali)
 3. **Para katırı**: Ahmet'ten 138.000 TL çıkışı (işlem topolojisi)
 
-Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomali ve zamansal örüntü ile senaryodaki **16 işlemi 0.35 saniyede** analiz eder.
+Geleneksel kurallar (tutar > 50K) tek başına yeterli değil. KAPAN ağ topolojisi, zamansal örüntü ve kural gerekçelerini aynı işlem bazlı analiz akışında birleştirir.
 
 ---
 
@@ -41,7 +41,7 @@ Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomal
 | Test Precision (eşik 0.55) | 0.897 |
 | Test Recall (eşik 0.55) | 0.608 |
 
-**Sonuç**: Eşik 0.55'te test kümesindeki şüpheli işlemlerin %61'ini yakalar; her 10 alarmdan yaklaşık 9'u doğrudur. Aynı üreticiden farklı seed'le üretilmiş, modelin hiç görmediği yeni bir veri partisinde sonuçlar tutarlıdır (AP 0.79, precision 0.90).
+**Sonuç**: Eşik 0.55'te sentetik test etiketlerine göre pozitiflerin %60,80'i yakalanır; precision %89,71'dir. Bu ölçüm gerçek banka vakası veya üretim başarısı garantisi değildir.
 
 ---
 
@@ -50,15 +50,14 @@ Geleneksel kurallar (tutar > 50K) yeterli değil. KAPAN ağ topolojisinde anomal
 **Senaryo**: Smurfing + Gece Anomalisi + Para Katırı + İzleme Listesi
 
 ```
-KPN-104 (Smurfing)        → 8 × 9.000–9.840 TL; risk her transferde artar, tepe 0.733 (YÜKSEK) — 2 alert
-KPN-101 (Gece)            → 03:12, 142.500 TL; kural tetiklenir, risk 0.200 (DÜŞÜK) — alert yok
-KPN-102 + KPN-103         → Ahmet'ten 12 dk sonra 138.000 TL çıkış; risk 0.722 (YÜKSEK) — 1 alert
-Katmanlama (6 işlem)      → risk 0.748–0.988; KPN-103 × 3 alert, KPN-101 × 1 alert
-KPN-110 (İzleme listesi)  → listedeki çıkış hesabına giden 2 transfer — 2 KRİTİK alert
-KPN-999 (Kritik skor)     → risk ≥ 0.95 olan katmanlama işlemlerinde tetiklenir
+Smurfing                  → eşik altı parçalı transfer dizisi; KPN-104 sinyali
+Gece anomalisi            → 02:00–05:00 zaman aralığında yüksek tutarlı işlem; KPN-101 sinyali
+İstasyon / katmanlama     → kısa sürede giriş-çıkış akışı; KPN-103 ve ağ sinyalleri
+İç izleme listesi         → listelenen IBAN için modelden bağımsız KPN-110 kritik incelemesi
+Kritik model skoru        → skor eşiği aşılırsa KPN-999 kontrolü
 
-⚠️ SONUÇ: 16 işlem 0.35 saniyede analiz edildi, 6 farklı KPN kodu, 9 alert
-   Ahmet'in vakası: 3 alert, en yüksek risk 0.733 (YÜKSEK)
+⚠️ SONUÇ: Demo akışı 16 ana işlemi ve normal arka plan trafiğini analiz eder; gerçek süre,
+   alarm sayısı, risk skorları ve tetiklenen KPN kodları çalıştırma sırasında API'den gösterilir.
 ```
 
 ---

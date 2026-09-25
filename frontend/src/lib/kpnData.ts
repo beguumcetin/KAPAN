@@ -5,6 +5,8 @@ export interface KPNDefinition {
   name: string;
   description: string;
   severity: Severity;
+  trigger_summary?: string;
+  analyst_action?: string;
 }
 
 export const KPN_DEFINITIONS: KPNDefinition[] = [

@@ -16,10 +16,31 @@ from app.core.database import get_db
 from app.models.account import Account
 from app.models.alert import Alert, AlertSeverity
 from app.models.transaction import Transaction
+from app.services.demo_manager import demo_manager
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+
+def _reference_time() -> datetime:
+    """Use the active demo's logical clock, otherwise wall-clock UTC."""
+    return demo_manager.get_reference_time() or datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+async def _data_reference_time(db: AsyncSession) -> datetime:
+    """Demo servisi yeniden başlatılırsa geleceğe taşınmış replay'i görünür tut."""
+    active = demo_manager.get_reference_time()
+    if active is not None:
+        return active
+    wall = _reference_time()
+    latest = (await db.execute(select(func.max(Transaction.timestamp)))).scalar_one_or_none()
+    if latest is not None:
+        latest_naive = latest.astimezone(timezone.utc).replace(tzinfo=None) if latest.tzinfo else latest
+        # Demo takvimi duvar saatinden ilerideyse kayıtların kendi referansını kullan.
+        if latest_naive > wall + timedelta(hours=1):
+            return latest_naive
+    return wall
 
 
 # ── Response schemas ──────────────────────────────────────────────────────────
@@ -27,6 +48,7 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 class DashboardStats(BaseModel):
     total_transactions_24h: int
     total_volume_24h: float
+    alerts_total: int
     alerts_open: int
     alerts_critical: int
     flagged_accounts: int
@@ -41,6 +63,7 @@ class TimeSeriesPoint(BaseModel):
     flagged_count: int
     total_volume: float
     avg_risk: float
+    max_risk: float
 
 
 class RocCurve(BaseModel):
@@ -159,7 +182,7 @@ async def get_dashboard(
     curl http://localhost:8000/api/v1/analytics/dashboard
     ```
     """
-    cutoff = datetime.utcnow() - timedelta(hours=24)
+    cutoff = (await _data_reference_time(db)) - timedelta(hours=24)
 
     tx_res = await db.execute(
         select(
@@ -172,11 +195,12 @@ async def get_dashboard(
 
     alert_res = await db.execute(
         select(
+            func.count(Alert.id),
             func.count(Alert.id).filter(Alert.status == "OPEN"),
             func.count(Alert.id).filter(Alert.severity == AlertSeverity.CRITICAL),
         )
     )
-    open_alerts, crit_alerts = alert_res.one()
+    total_alerts, open_alerts, crit_alerts = alert_res.one()
 
     flagged = int((await db.execute(
         select(func.count(Account.id)).where(Account.is_flagged == True)
@@ -205,6 +229,7 @@ async def get_dashboard(
     return DashboardStats(
         total_transactions_24h=int(tx_count),
         total_volume_24h=float(tx_volume),
+        alerts_total=int(total_alerts),
         alerts_open=int(open_alerts),
         alerts_critical=int(crit_alerts),
         flagged_accounts=flagged,
@@ -220,7 +245,7 @@ async def get_timeseries(
     hours: int = Query(default=24, ge=1, le=168),
     bucket_minutes: int = Query(default=60, ge=5, le=1440),
 ) -> list[TimeSeriesPoint]:
-    now = datetime.utcnow()
+    now = await _data_reference_time(db)
     cutoff = now - timedelta(hours=hours)
     res = await db.execute(
         select(Transaction.timestamp, Transaction.risk_score, Transaction.amount)
@@ -244,16 +269,17 @@ async def get_timeseries(
     step = timedelta(minutes=bucket_minutes)
     t = bucket_start(cutoff)
     while t <= now:
-        buckets[t] = {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0}
+        buckets[t] = {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0, "max_risk": 0.0}
         t += step
 
     for ts, risk, amount in rows:
         b = buckets.setdefault(
-            bucket_start(ts), {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0}
+            bucket_start(ts), {"count": 0, "flagged": 0, "volume": 0.0, "risk_sum": 0.0, "max_risk": 0.0}
         )
         b["count"] += 1
         b["volume"] += amount
         b["risk_sum"] += risk
+        b["max_risk"] = max(b["max_risk"], risk)
         if risk >= settings.MODEL_THRESHOLD:
             b["flagged"] += 1
 
@@ -264,6 +290,7 @@ async def get_timeseries(
             flagged_count=v["flagged"],
             total_volume=round(v["volume"], 2),
             avg_risk=round(v["risk_sum"] / v["count"], 4) if v["count"] else 0.0,
+            max_risk=round(v["max_risk"], 4),
         )
         for k, v in sorted(buckets.items())
     ]

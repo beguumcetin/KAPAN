@@ -2,11 +2,11 @@ import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, Activity, Network, AlertTriangle,
-  BarChart3, ChevronLeft, ChevronRight, Code2, Play, BookOpen, ShieldBan,
+  BarChart3, ChevronLeft, ChevronRight, Play, BookOpen, ShieldBan,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import DemoModal from "./DemoModal";
-import logoUrl from "@/assets/logo.svg";
+import logoUrl from "@/assets/kapan-logo.png";
 
 const NAV = [
   { to: "/dashboard",  icon: LayoutDashboard, label: "Dashboard"        },
@@ -16,7 +16,6 @@ const NAV = [
   { to: "/analytics",  icon: BarChart3,        label: "Analitik"        },
   { to: "/watchlist",  icon: ShieldBan,        label: "İzleme Listesi"  },
   { to: "/kpn-guide",  icon: BookOpen,         label: "KPN Kod Rehberi" },
-  { to: "/api-docs",   icon: Code2,            label: "API Docs"        },
 ];
 
 export default function Sidebar() {
@@ -32,18 +31,17 @@ export default function Sidebar() {
         )}
       >
         {/* Logo */}
-        <div className="flex items-center gap-3 px-4 py-5 border-b border-slate-800">
-          <img
-            src={logoUrl}
-            alt="KAPAN"
-            className="shrink-0 w-9 h-9 rounded-lg object-contain"
-          />
-          {!collapsed && (
-            <div>
-              <p className="text-sm font-bold text-slate-100 leading-none">KAPAN</p>
-              <p className="text-[10px] text-slate-500 mt-0.5">AML Platform</p>
-            </div>
-          )}
+        <div className="flex items-center justify-center px-4 py-3 border-b border-slate-800 bg-[linear-gradient(180deg,#16344d_0%,#122d46_52%,#0d243b_100%)]">
+          <div className={cn(
+            "shrink-0 overflow-hidden rounded-2xl bg-[radial-gradient(circle,rgba(230,255,241,0.68)_0%,rgba(106,244,171,0.2)_42%,rgba(25,54,83,0.06)_68%,transparent_84%)]",
+            collapsed ? "w-12 h-12" : "w-24 h-24",
+          )}>
+            <img
+              src={logoUrl}
+              alt="KAPAN"
+              className="h-full w-full object-contain brightness-125 contrast-125 saturate-125 drop-shadow-[0_0_3px_rgba(225,255,241,0.62)]"
+            />
+          </div>
         </div>
 
         {/* Navigation */}

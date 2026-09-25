@@ -15,7 +15,7 @@ import { api } from "@/lib/api";
 import { fetchWithFallback } from "@/lib/fetchWithFallback";
 import { toTransactionViews, toAlertViews } from "@/lib/adapters";
 import type { TransactionView } from "@/types/view";
-import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
+import { maskIban, formatTRY, formatExactDateTime } from "@/lib/utils";
 import { RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
 
 const CHANNELS = [
@@ -141,8 +141,8 @@ export default function Live() {
                           : "hover:bg-slate-800/50"
                       }`}
                     >
-                      <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">
-                        {relativeTime(tx.created_at)}
+                      <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap" title={formatExactDateTime(tx.created_at)}>
+                        {formatExactDateTime(tx.created_at)}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-300">
                         {maskIban(tx.sender_iban)}

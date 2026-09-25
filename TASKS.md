@@ -40,29 +40,28 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 - [x] **T2.2 Model/özellik kararı** ✓ — 25 özellik seçildi (veri sızıntısı 9 çıkarıldı)
 - [x] **T2.3 Train/serve eşitliği** ✓(kısmi) — `extract_features()` 25 özellik döner; train.py batch'e uyum
 - [x] **T2.4 Zamansal bölme** ✓ — train %70, val %70-85, test %15 (temporal)
-- [ ] **T2.5 Overfit düzeltme** — early stopping, grid search (⏳ sonrası)
-- [ ] **T2.6 Eşik seçimi** — validation'da iş kuralı
-- [ ] **T2.7 Ölü özellikleri çıkar** — round_amount_flag vb (sadece dönem sonu)
-- [~] **T2.8 Retrain + evaluate** ⏳ — `./venv/bin/python -m model.train` çalışıyor (feature extraction)
-- [ ] **T2.9 Model görünürlüğü** — `/health` sonrası
+- [~] **T2.5 Overfit düzeltme** — TimeSeriesSplit + GridSearch tamam; early stopping ve bağımsız holdout hâlâ açık
+- [x] **T2.6 Eşik seçimi** ✓ — yalnız validation'da, precision >= 0.90 kısıtı ile `select_threshold()`
+- [x] **T2.7 Ölü/sızıntılı özellikleri ayır** ✓ — 25 model özelliği; bağlamsal alanlar KPN rule-only olarak tutuluyor
+- [x] **T2.8 Retrain + evaluate** ✓ — `metrics.json` ve test eğrileri üretildi; son doğrulama AP 0.7528 / ROC-AUC 0.9569
+- [x] **T2.9 Model görünürlüğü** ✓ — `/health`, Dashboard ve Analytics model/artifact durumunu gösteriyor
 
 ## FAZ 3 — Backend mantığı ve demo
 
 - [x] **T3.1 Demo'da eksik hesaplar** ✓ — offshore_iban account ensure
 - [x] **T3.2 İşlem başına tek alert** ✓ — primary KPN ile alert oluştur
-- [ ] **T3.3 KPN kurallarını düzelt** — KPN-106, 107 edge cases. Kök neden (22 Eylül): extract_features() hız/davranış/geçmiş risk alanlarını hesaplıyor ama döndürmüyor; KPN-105/106/107 bu yüzden hiç tetiklenemiyor, KPN-104'ün hız koşulu da ölü
+- [~] **T3.3 KPN kurallarını düzelt** — 105/106/107 bağlamsal sinyalleri canlı; edge-case kalibrasyonu ve 104–108 kabul testleri açık
 - [x] **T3.4 Vaka alert kapsamı** ✓ — gönderen VEYA alıcı; vaka listesi de aynı kapsamda (f51aa0e)
 - [x] **T3.5 Demo metinleri gerçek veriden** ✓ — adım metinleri analiz sonuçlarından üretiliyor (8a16a1d)
 - [x] **T3.6 Demo tekrarlanabilirliği** ✓ — sabit senaryo saati + önceki demo kayıtlarını temizleme; 4 farklı duvar saatinde aynı sonuç (8a16a1d)
-- [ ] **T3.7 Eşzamanlılık** — graph_engine locking
+- [x] **T3.7 Eşzamanlılık/cache** ✓ — account-graph cache invalidation ve GraphEngine `RLock` eklendi
 - [ ] **T3.8-T3.10** — simulation, stats, case uniqueness (deferred)
 - [x] **T3.11 Uçtan uca test** ✓ — 22 Eylül: 16 işlem, 9 alert, 6 KPN kodu, analiz 0.35 sn; ekran mesajları kayıtlarla tutarlı
 
 ## FAZ 4 — Frontend (Kısmi)
 
-- [x] **T4.1 Logo 11 MB → 640 bytes** ✓ — minimal SVG
-- [ ] **T4.2-T4.8 Kanban, NetworkGraph, SHAP, code splitting** — Deferred
-  (Demo text-based çalışıyor, UI geliştirilmesi ileri safha)
+- [x] **T4.1 Logo görünürlüğü** ✓ — kullanıcı logosu, kırpmasız ve kontrastlı Sidebar sunumu
+- [~] **T4.2-T4.8 UI polish** — DemoModal canlı analiz kartları ve sonuç özeti eklendi; Kanban pagination, graph redraw performansı ve code splitting açık
 
 ## FAZ 5 — Dokümantasyon ve sunum
 
@@ -75,7 +74,7 @@ Durum: `[ ]` bekliyor · `[~]` devam ediyor · `[x]` bitti (doğrulama notuyla)
 
 - [ ] Artımlı graf / periyodik merkezilik
 - [ ] Alembic migration'ları
-- [ ] Audit trail tablosu (analist kararları, durum geçmişi)
+- [~] Audit trail tablosu — runtime modeli ve kayıt servisi eklendi; migration/retention politikası açık
 - [ ] Rate limiting (`slowapi`)
 - [ ] Sentry / izleme, sistem sağlığı alarmı
 - [ ] IBAN maskeleme (log), KVKK saklama politikası

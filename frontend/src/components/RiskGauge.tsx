@@ -3,11 +3,12 @@ import { CHART, RISK_LABEL_TR, levelColor, riskColor, riskLevel } from "@/lib/ri
 interface RiskGaugeProps {
   value: number; // 0-1
   size?: number;
+  precision?: number;
 }
 
 // Gauge yarım daire: 180° (sol) → 360° (sağ), 270° = tepe
 // Bu aralıktaki açılar SVG'nin ÜST yarısına düşer (sin negatif = y yukarı)
-export default function RiskGauge({ value, size = 200 }: RiskGaugeProps) {
+export default function RiskGauge({ value, size = 200, precision = 0 }: RiskGaugeProps) {
   const cx = size / 2;
   const cy = size * 0.58;
   const r  = size * 0.38;
@@ -72,7 +73,7 @@ export default function RiskGauge({ value, size = 200 }: RiskGaugeProps) {
         <text x={cx} y={cy - size * 0.14}
               textAnchor="middle" fill={CHART.fg}
               fontSize={size * 0.16} fontWeight="700" fontFamily="Inter">
-          {Math.round(value * 100)}
+          %{(value * 100).toFixed(precision)}
         </text>
         <text x={cx} y={cy + size * 0.13}
               textAnchor="middle" fill={color}

@@ -20,16 +20,32 @@ export default {
         sans: ["Inter", "system-ui", "sans-serif"],
       },
       colors: {
+        // Nötr skalayı hafifçe açtık: koyu tema korunur, ancak sunum
+        // projeksiyonunda kartlar ve ikincil metinler birbirine karışmaz.
+        slate: {
+          50: "#f8fafc",
+          100: "#edf3fb",
+          200: "#dce7f5",
+          300: "#c1d0e2",
+          400: "#9dafc4",
+          500: "#7f93ab",
+          600: "#657b96",
+          700: "#426783",
+          800: "#294463",
+          900: "#142b45",
+          950: "#0a1a2c",
+        },
         // ── Mevcut token'lar (korundu) ──────────────────────────────────
-        brand: "#0EA5E9",
+        brand: "#22B8F0",
         danger: "#EF4444",
         warning: "#F59E0B",
-        safe: "#10B981",
+        // Afişteki neon yeşil, yalnızca olumlu durum/marka sinyali olarak kullanılır.
+        safe: "#39F58A",
 
         // ── Risk skalası: 4 kademe ──────────────────────────────────────
         // Kullanım: text-risk-high · bg-risk-high/10 · border-risk-high/30
         risk: {
-          low: "#10B981",
+          low: "#39F58A",
           medium: "#F59E0B",
           high: "#F97316",      // eskiden Tailwind'de karşılığı olmayan turuncu
           critical: "#EF4444",
@@ -50,20 +66,20 @@ export default {
 
         // ── Nötr yüzeyler: 3 katman ─────────────────────────────────────
         surface: {
-          0: "#020617",   // sayfa zemini
-          1: "#0f172a",   // kart
-          2: "#1e293b",   // kart içi yükseltilmiş blok
+          0: "#0a1a2c",   // sayfa zemini
+          1: "#142b45",   // kart
+          2: "#294463",   // kart içi yükseltilmiş blok
         },
         // ── Kenarlıklar: 2 ton ──────────────────────────────────────────
         edge: {
-          DEFAULT: "#1e293b",
-          strong: "#334155",
+          DEFAULT: "#294463",
+          strong: "#426783",
         },
         // ── Metin: 3 ton ────────────────────────────────────────────────
         fg: {
-          DEFAULT: "#e2e8f0",
-          muted: "#94a3b8",
-          subtle: "#64748b",
+          DEFAULT: "#edf3fb",
+          muted: "#a9b9ce",
+          subtle: "#7f93ab",
         },
       },
       keyframes: {

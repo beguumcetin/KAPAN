@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import WebSocket
@@ -17,6 +18,26 @@ class DemoManager:
     def __init__(self) -> None:
         self._connections: list[WebSocket] = []
         self._lock = asyncio.Lock()
+        # Demo senaryosu takvimini Dashboard'un gerçek saat filtresiyle
+        # senkronlamak için kısa ömürlü mantıksal referans zamanı.
+        self._reference_time: datetime | None = None
+        self._reference_expires_at: datetime | None = None
+
+    def set_reference_time(self, reference_time: datetime, *, ttl_minutes: int = 120) -> None:
+        """Dashboard'un demo boyunca kullanacağı logical_as_of zamanını ayarla."""
+        self._reference_time = reference_time
+        self._reference_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=ttl_minutes)
+
+    def get_reference_time(self) -> datetime | None:
+        """Aktif demo referansını döndür; süresi dolduysa gerçek saate geri dön."""
+        if self._reference_time is None:
+            return None
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if self._reference_expires_at and now >= self._reference_expires_at:
+            self._reference_time = None
+            self._reference_expires_at = None
+            return None
+        return self._reference_time
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()

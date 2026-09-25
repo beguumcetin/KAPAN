@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, ArrowDownLeft, ArrowUpRight, FileText, Flag,
+  ArrowLeft, ArrowDownLeft, ArrowUpRight, Download, Flag,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import NetworkGraph from "@/components/NetworkGraph";
@@ -28,6 +28,7 @@ const VERDICTS = [
   { value: "TRUE_POSITIVE", label: "Gerçek Pozitif" },
   { value: "FALSE_POSITIVE", label: "Yanlış Pozitif" },
   { value: "INVESTIGATING", label: "İnceleniyor" },
+  { value: "RESTRICTION_RECOMMENDED", label: "Geçici Kısıtlama Öner" },
 ];
 
 /** Karar → vaka durumu eşlemesi. */
@@ -35,6 +36,7 @@ const STATUS_BY_VERDICT: Record<string, string> = {
   TRUE_POSITIVE: "ESCALATED",
   FALSE_POSITIVE: "CLOSED",
   INVESTIGATING: "INVESTIGATING",
+  RESTRICTION_RECOMMENDED: "ESCALATED",
 };
 
 const STATUSES = [
@@ -43,6 +45,33 @@ const STATUSES = [
   { value: "ESCALATED", label: "Eskalasyon" },
   { value: "CLOSED", label: "Kapatıldı" },
 ];
+
+function downloadCaseSummary(data: CaseDetailType) {
+  const lines = [
+    "# KAPAN — Vaka Özeti",
+    "",
+    `- Hesap: ${data.account_iban}`,
+    `- Vaka durumu: ${data.status}`,
+    `- En yüksek alarm riski: %${Math.round(data.max_alert_risk_score * 100)}`,
+    `- Açık alarm: ${data.open_alert_count}`,
+    `- KPN kodları: ${data.kpn_codes.map((k) => k.code).join(", ") || "—"}`,
+    `- Birincil sebep: ${data.primary_reason || "—"}`,
+    "",
+    "## Analist notları",
+    ...(data.analyst_notes.length
+      ? data.analyst_notes.map((n) => `- ${n.timestamp}: ${n.text}`)
+      : ["- Henüz not yok."]),
+    "",
+    "Bu özet karar destek çıktısıdır; otomatik blokaj talimatı değildir.",
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `kapan-vaka-${data.account_iban.slice(-4)}.md`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 function ShapReasonRow({
   reason,
@@ -233,6 +262,7 @@ export default function CaseDetail() {
           </Button>
 
           <div className="min-w-0">
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-brand">Vaka dosyası · analist incelemesi</p>
             <h1 className="font-mono text-xl font-bold text-fg">
               {maskIban(data.account_iban)}
             </h1>
@@ -280,21 +310,12 @@ export default function CaseDetail() {
               onChange={(e) => decide.mutate({ status: e.target.value })}
               options={STATUSES}
             />
-            {data.str_export_ready ? (
-              <Button variant="primary" size="sm">
-                <FileText size={14} />
-                STR raporu üret
+            <Tooltip content="Analist incelemesi için Markdown vaka özeti indirir; STR/MASAK bildirimi değildir.">
+              <Button variant="primary" size="sm" onClick={() => downloadCaseSummary(data)}>
+                <Download size={14} />
+                Vaka özetini indir
               </Button>
-            ) : (
-              <Tooltip content="STR raporu üretimi henüz devrede değil.">
-                <span>
-                  <Button variant="primary" size="sm" disabled>
-                    <FileText size={14} />
-                    STR raporu üret
-                  </Button>
-                </span>
-              </Tooltip>
-            )}
+            </Tooltip>
           </div>
         </div>
 
@@ -509,7 +530,13 @@ export default function CaseDetail() {
 
       {/* ── 4. Analist kararı ─────────────────────────────────────────── */}
       <Card>
-        <CardHeader><CardTitle>Analist Kararı</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>Analist Kararı</CardTitle>
+          <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+            KAPAN karar destek sistemidir; işlemi otomatik bloke etmez. Gerçek pozitif kararından sonra
+            uyum birimi, kurum politikası uyarınca eskalasyon, geçici kısıtlama veya MASAK bildirimi değerlendirir.
+          </p>
+        </CardHeader>
         <CardContent className="space-y-4">
           {actionError && (
             <div className="rounded-lg border border-risk-critical/30 bg-risk-critical/5 px-4 py-2 text-xs text-risk-critical">
@@ -553,7 +580,7 @@ export default function CaseDetail() {
               {decide.isPending ? "Kaydediliyor…" : "Kararı kaydet"}
             </Button>
             <span className="text-xs text-fg-subtle">
-              Karar vaka durumunu da günceller.
+              Karar vaka durumunu ve denetim notunu günceller; kısıtlama yalnız yetkili uyum ekibi tarafından uygulanır.
             </span>
           </div>
 

@@ -12,6 +12,7 @@ export const emptyDashboardView: DashboardView = {
   total_transactions_24h: 0,
   total_volume_24h: 0,
   avg_risk_score: 0,
+  alerts_total: 0,
   alerts_open: 0,
   alerts_critical: 0,
   alerts_investigating: 0,

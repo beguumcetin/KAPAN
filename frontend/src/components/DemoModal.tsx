@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Shield, CheckCircle, AlertTriangle, Moon,
   ArrowRightLeft, Zap, BellRing, XCircle, Play, X,
+  Activity, Network, ListChecks,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -63,13 +64,24 @@ function StepCard({ step, active }: { step: DemoStep; active: boolean }) {
               <span className="text-xs font-mono text-brand bg-brand/15 rounded px-1.5 py-0.5">{step.kpn}</span>
             )}
             {typeof step.risk_score === "number" && (
-              <span className={cn("text-xs font-bold", step.risk_score > 0.85 ? "text-danger" : "text-warning")}>
-                Risk: {Math.round(step.risk_score * 100)}
+              <span className={cn(
+                "text-xs font-bold rounded-full px-1.5 py-0.5",
+                step.risk_score > 0.85 ? "text-danger bg-danger/10" : "text-warning bg-warning/10",
+              )}>
+                %{Math.round(step.risk_score * 100)} risk
               </span>
             )}
           </div>
           <p className="text-sm font-semibold text-slate-100">{step.title}</p>
           <p className="text-xs text-slate-400 mt-1 leading-relaxed">{step.description}</p>
+          {typeof step.risk_score === "number" && active && (
+            <div className="mt-3 h-1.5 rounded-full bg-slate-900 overflow-hidden">
+              <div
+                className={cn("h-full rounded-full transition-all duration-700", step.risk_score > 0.85 ? "bg-danger" : "bg-warning")}
+                style={{ width: `${Math.max(4, Math.round(step.risk_score * 100))}%` }}
+              />
+            </div>
+          )}
           {typeof step.elapsed_ms === "number" && active && (
             <p className="text-[10px] text-slate-600 mt-1">+{step.elapsed_ms}ms</p>
           )}
@@ -214,6 +226,13 @@ export default function DemoModal({ onClose }: DemoModalProps) {
 
   const totalSteps = steps[0]?.total_steps ?? 8;
   const progress = Math.min((activeStep / totalSteps) * 100, 100);
+  const currentStep = steps.find((step) => step.step === activeStep);
+  const detectionStep = steps.find((step) => step.type === "detection");
+  const alertStep = steps.find((step) => step.type === "alert_created");
+  const detectedKpns = Array.isArray(detectionStep?.data?.kpn_codes)
+    ? detectionStep.data.kpn_codes.filter((code): code is string => typeof code === "string")
+    : [];
+  const alertCount = typeof alertStep?.data?.alert_count === "number" ? alertStep.data.alert_count : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -238,23 +257,27 @@ export default function DemoModal({ onClose }: DemoModalProps) {
 
           {phase === "intro" && (
             <div className="text-center space-y-6 py-8">
-              <div className="text-5xl">🕵️</div>
+              <div className="mx-auto w-16 h-16 rounded-2xl bg-brand/15 border border-brand/30 flex items-center justify-center shadow-[0_0_35px_rgba(56,189,248,0.18)]">
+                <Shield size={32} className="text-brand" />
+              </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-100 mb-2">8 Adımda Dolandırıcılık Tespiti</h3>
+                <p className="text-[11px] uppercase tracking-[0.22em] text-brand mb-2">Canlı karar destek akışı</p>
+                <h3 className="text-xl font-bold text-slate-100 mb-2">Bir şüpheli ağın izini sürün</h3>
                 <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-                  Gerçek bir AML senaryosu: smurfing, gece transferi ve istasyon hesap
-                  kalıplarının KAPAN tarafından tespiti.
+                  KAPAN, aynı işlem akışında makine öğrenmesi skorunu, NetworkX ağ
+                  sinyallerini ve açıklanabilir KPN kurallarını birleştirir.
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-3 text-sm">
+              <div className="grid grid-cols-3 gap-3 text-sm text-left">
                 {[
-                  { label: "KPN Kuralları", value: "Canlı motor" },
-                  { label: "Risk Skoru",    value: "Model çıktısı" },
-                  { label: "Tespit Süresi", value: "Canlı ölçüm" },
-                ].map(({ label, value }) => (
-                  <div key={label} className="rounded-xl bg-slate-900 border border-slate-800 p-3">
-                    <p className="text-slate-500 text-xs">{label}</p>
-                    <p className="text-slate-100 font-semibold mt-0.5">{value}</p>
+                  { label: "İşlem akışı", value: "Gerçek zamanlı", icon: Activity },
+                    { label: "Ağ sinyali", value: "Merkezilik + akış", icon: Network },
+                    { label: "Analist çıktısı", value: "KPN gerekçesi", icon: ListChecks },
+                  ].map(({ label, value, icon: Icon }) => (
+                  <div key={label} className="rounded-xl bg-slate-900/80 border border-slate-800 p-3">
+                    <Icon size={16} className="text-brand mb-2" />
+                    <p className="text-slate-500 text-[11px]">{label}</p>
+                    <p className="text-slate-100 font-semibold mt-0.5 text-xs">{value}</p>
                   </div>
                 ))}
               </div>
@@ -270,6 +293,37 @@ export default function DemoModal({ onClose }: DemoModalProps) {
             <StepCard key={step.step} step={step} active={step.step === activeStep} />
           ))}
 
+          {phase === "running" && currentStep && (
+            <div className="rounded-2xl border border-brand/30 bg-gradient-to-br from-brand/10 via-slate-900 to-slate-950 p-4 shadow-[0_0_28px_rgba(56,189,248,0.1)]">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand opacity-70" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand" />
+                  </span>
+                  <span className="text-[11px] uppercase tracking-[0.18em] text-brand font-semibold">Canlı analiz</span>
+                </div>
+                <span className="text-xs text-slate-500 tabular-nums">{activeStep}/{totalSteps}</span>
+              </div>
+              <p className="text-base font-bold text-slate-100">{currentStep.title}</p>
+              <p className="text-xs text-slate-400 mt-1 leading-relaxed">{currentStep.description}</p>
+              <div className="grid grid-cols-3 gap-2 mt-4">
+                <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
+                  <p className="text-[10px] text-slate-500 uppercase">Durum</p>
+                  <p className="text-xs font-semibold text-safe mt-1">İşleniyor</p>
+                </div>
+                <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
+                  <p className="text-[10px] text-slate-500 uppercase">KPN</p>
+                  <p className="text-xs font-semibold text-brand mt-1">{currentStep.kpn ?? "—"}</p>
+                </div>
+                <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5">
+                  <p className="text-[10px] text-slate-500 uppercase">Ölçüm</p>
+                  <p className="text-xs font-semibold text-slate-200 mt-1">{currentStep.elapsed_ms ? `${currentStep.elapsed_ms} ms` : "…"}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {phase === "done" && (
             <div className="rounded-xl border border-safe/40 bg-slate-800 p-5 text-center space-y-2 mt-3">
               <CheckCircle size={32} className="text-safe mx-auto" />
@@ -278,6 +332,18 @@ export default function DemoModal({ onClose }: DemoModalProps) {
                 <p className="text-3xl font-black text-slate-100">{(detectionMs / 1000).toFixed(2)}s</p>
               )}
               <p className="text-xs text-slate-500">ML modeli + KPN kuralları + Graph analizi birlikte</p>
+              <div className="grid grid-cols-2 gap-2 mt-4 text-left">
+                <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3">
+                  <p className="text-[10px] text-slate-500 uppercase">Tetiklenen KPN</p>
+                  <p className="text-lg font-black text-brand mt-1">{detectedKpns.length || "—"}</p>
+                  {detectedKpns.length > 0 && <p className="text-[10px] text-slate-500 mt-1">{detectedKpns.join(" · ")}</p>}
+                </div>
+                <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3">
+                  <p className="text-[10px] text-slate-500 uppercase">Oluşturulan alert</p>
+                  <p className="text-lg font-black text-danger mt-1">{alertCount ?? "—"}</p>
+                  <p className="text-[10px] text-slate-500 mt-1">Analist incelemesine hazır</p>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -296,6 +362,9 @@ export default function DemoModal({ onClose }: DemoModalProps) {
 
           {phase === "running" && (
             <div className="flex-1 flex items-center gap-3">
+              <div className="hidden sm:flex items-center gap-1 text-[10px] text-slate-600 uppercase tracking-wider">
+                <span className="text-brand">İşlem</span><span>→</span><span className="text-brand">Ağ</span><span>→</span><span className="text-brand">KPN</span><span>→</span><span className="text-brand">Alert</span>
+              </div>
               <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className="h-full rounded-full bg-brand transition-all duration-700 ease-out"

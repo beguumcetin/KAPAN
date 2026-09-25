@@ -24,6 +24,8 @@ class KpnRuleRead(BaseModel):
     severity: str
     """Kuralın tetiklenme eşiği — bilgi amaçlı, 0.0 ise eşik kural gövdesinde."""
     threshold: float
+    trigger_summary: str
+    analyst_action: str
 
 
 class KpnRulesResponse(BaseModel):
@@ -49,6 +51,8 @@ async def list_kpn_rules() -> KpnRulesResponse:
             description=rule.description,
             severity=rule.severity,
             threshold=rule.threshold,
+            trigger_summary=rule.trigger_summary,
+            analyst_action=rule.analyst_action,
         )
         for rule in _ALL_RULES
     ]

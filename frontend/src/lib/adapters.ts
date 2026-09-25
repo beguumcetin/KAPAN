@@ -67,6 +67,7 @@ export function toDashboardView(
     total_transactions_24h: res.total_transactions_24h,
     total_volume_24h: res.total_volume_24h,
     avg_risk_score: res.avg_risk_score,
+    alerts_total: res.alerts_total,
     alerts_open: res.alerts_open,
     alerts_critical: res.alerts_critical,
     // Backend dashboard'ı INVESTIGATING saymıyor — /alerts/stats'ta var.
@@ -88,7 +89,9 @@ export function toTimeseriesViews(res: TimeSeriesPoint[]): TimeseriesPointView[]
   return res.map((p) => ({
     bucket: p.timestamp,
     tx_count: p.transaction_count,
+    flagged_count: p.flagged_count,
     avg_risk: p.avg_risk,
+    max_risk: p.max_risk,
     volume: p.total_volume,
   }));
 }
@@ -113,7 +116,8 @@ export function toAccountProfileView(
     total_alerts: res.alert_count,
     open_alerts: res.open_alert_count,
     risk_history: res.risk_history.map((h) => ({
-      date: h.timestamp.slice(0, 10),
+      // Bu veri günlük seri değil, son 30 işlem riskidir; tam zaman damgasını koru.
+      date: h.timestamp,
       risk_score: h.risk_score,
     })),
     recent_transactions: recentTransactions,

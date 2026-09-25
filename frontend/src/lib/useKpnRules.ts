@@ -23,6 +23,8 @@ export function useKpnRules() {
         name: r.name,
         description: r.description,
         severity: r.severity,
+        trigger_summary: r.trigger_summary,
+        analyst_action: r.analyst_action,
       }))
     : KPN_DEFINITIONS;
 

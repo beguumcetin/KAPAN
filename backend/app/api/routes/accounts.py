@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -14,7 +14,7 @@ from app.models.account import Account
 from app.models.alert import Alert, Case
 from app.models.transaction import Transaction
 from app.schemas.alert import CaseCreate, CaseNoteAdd, CaseRead
-from app.services.account_graph import build_account_graph
+from app.services.account_graph import build_account_graph, build_global_graph
 from app.services.graph_engine import graph_engine
 from app.services.sliding_window import sliding_window
 
@@ -115,7 +115,7 @@ async def get_account_profile(
         select(func.coalesce(func.sum(Transaction.amount), 0), func.count(Transaction.id))
         .where(Transaction.sender_iban == iban)
     )
-    total_sent, sent_count = sent_res.one()
+    total_sent, _sent_count = sent_res.one()
 
     recv_res = await db.execute(
         select(func.coalesce(func.sum(Transaction.amount), 0))
@@ -123,25 +123,29 @@ async def get_account_profile(
     )
     total_received = float(recv_res.scalar_one() or 0)
 
+    activity_count = await db.execute(
+        select(func.count(Transaction.id)).where(or_(Transaction.sender_iban == iban, Transaction.receiver_iban == iban))
+    )
+
     # Alert counts
     alert_res = await db.execute(
         select(func.count(Alert.id))
         .join(Transaction, Alert.transaction_id == Transaction.id)
-        .where(Transaction.sender_iban == iban)
+        .where(or_(Transaction.sender_iban == iban, Transaction.receiver_iban == iban))
     )
     alert_count = int(alert_res.scalar_one() or 0)
 
     open_res = await db.execute(
         select(func.count(Alert.id))
         .join(Transaction, Alert.transaction_id == Transaction.id)
-        .where(Transaction.sender_iban == iban, Alert.status == "OPEN")
+        .where(or_(Transaction.sender_iban == iban, Transaction.receiver_iban == iban), Alert.status == "OPEN")
     )
     open_alert_count = int(open_res.scalar_one() or 0)
 
     # Recent risk scores from transactions (as risk history proxy)
     hist_res = await db.execute(
         select(Transaction.timestamp, Transaction.risk_score)
-        .where(Transaction.sender_iban == iban)
+        .where(or_(Transaction.sender_iban == iban, Transaction.receiver_iban == iban))
         .order_by(desc(Transaction.timestamp))
         .limit(30)
     )
@@ -155,11 +159,21 @@ async def get_account_profile(
         baseline_profile=account.baseline_profile,
         total_sent=float(total_sent),
         total_received=total_received,
-        tx_count=int(sent_count),
+        tx_count=int(activity_count.scalar_one() or 0),
         alert_count=alert_count,
         open_alert_count=open_alert_count,
         risk_history=risk_history,
     )
+
+
+@router.get("/graph/global", response_model=NetworkResponse, summary="Genel işlem ağı (son pencere)")
+async def get_global_graph(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    scope: str = Query(default="all", pattern="^(all|risky)$"),
+    hours: int = Query(default=24, ge=1, le=168),
+) -> NetworkResponse:
+    d3 = await build_global_graph(scope, db, hours=hours)
+    return NetworkResponse(account_iban=scope.upper(), radius=0, nodes=d3["nodes"], links=d3["links"])
 
 
 @router.get("/{iban}/graph", response_model=NetworkResponse, summary="Hesap ağ grafiği (D3 formatı)")
@@ -178,7 +192,7 @@ async def get_account_graph(
     ```
     """
     # Graf kurulumu ve düğüm zenginleştirmesi services/account_graph.py'de.
-    d3 = await build_account_graph(iban, radius, db)
+    d3 = await build_account_graph(iban, radius, db, hours=hours)
     if not d3["nodes"]:
         return NetworkResponse(account_iban=iban, radius=radius, nodes=[], links=[])
 

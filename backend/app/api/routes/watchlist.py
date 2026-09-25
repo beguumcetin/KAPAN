@@ -25,6 +25,8 @@ DEFAULT_LIST = "İç izleme listesi"
 class WatchlistCreate(BaseModel):
     iban: str
     list_name: str = Field(default=DEFAULT_LIST, min_length=1, max_length=120)
+    # API geriye dönük uyumluluk için isteğe bağlı kalır; UI yeni kayıt formu
+    # gerekçeyi zorunlu kılar. Profil içinden eklenen kayıtlar da açıklama taşır.
     reason: str | None = Field(default=None, max_length=500)
     added_by: str | None = Field(default=None, max_length=120)
 
@@ -35,6 +37,7 @@ class WatchlistCreate(BaseModel):
         if not re.fullmatch(r"TR\d{24}", v):
             raise ValueError("IBAN must be Turkish format: TR + 24 digits")
         return v
+
 
 
 class WatchlistRead(BaseModel):

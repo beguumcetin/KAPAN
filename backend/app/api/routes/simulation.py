@@ -23,6 +23,7 @@ from app.core.database import get_db
 from app.models.account import Account
 from app.models.transaction import Transaction, TransactionChannel
 from app.services.aml_engine import aml_engine
+from app.services.account_graph import invalidate_account_graph
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +171,10 @@ async def run_simulation(
             "Simülasyon tamamlandı — %d/%d işlem analiz edilemedi.",
             failed, len(txs_to_analyze),
         )
+
+    # Simülasyon birden fazla hesabın işlem grafını değiştirdi; vaka
+    # ekranlarında önceki çalışmadan kalmış cache kullanılmasın.
+    invalidate_account_graph()
     duration = round(time.perf_counter() - t_start, 2)
     n = len(txs_to_analyze) or 1
 

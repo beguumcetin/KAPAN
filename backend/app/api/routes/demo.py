@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -19,10 +20,11 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.services.sliding_window import sliding_window
 from app.models.account import Account
-from app.models.alert import Alert
+from app.models.alert import Alert, AlertStatus
 from app.models.transaction import Transaction, TransactionChannel
 from app.models.watchlist import WatchlistEntry
 from app.services.aml_engine import aml_engine
+from app.services.account_graph import invalidate_account_graph
 from app.services.demo_manager import demo_manager
 
 logger = logging.getLogger(__name__)
@@ -68,20 +70,38 @@ EXIT_IBANS = [
 # Senaryo kurulurken iç izleme listesine alınan çıkış hesabı: ÇIKIŞ-1'e giden
 # iki katmanlama transferi KPN-110'u model skorundan bağımsız tetikler.
 WATCHLISTED_EXIT_IBAN = EXIT_IBANS[0]
+DEMO_BACKGROUND_MARKER = "KAPAN_DEMO_NORMAL_BACKGROUND"
 
-# Demo olay zamanı gerçek saate bağlı değildir. Smurfing önceki gün öğleden
-# sonra, büyük transfer ise ertesi gece 03:12'de gerçekleşir. Modelin kayan
-# penceresi de bu mantıksal saate göre okunur; böylece sabah/gece yapılan jüri
-# provası aynı özellik vektörünü üretir.
-# UTC, naive (bkz. app.core.database/datetime.utcnow kullanımı). Gece transferi
-# literal olarak 02:00-05:00 aralığında olmalı — KPN-101 gerçek saat diliminden
-# tetiklenir (graph_engine._night_tx_ratio), "şimdiye göre N saat önce" değil.
-# Bu yüzden tarihler göreli değil, takvime sabit: sunum tarihine yakın tutulup
-# periyodik olarak ileri alınmalı (bkz. TASKS.md — demo tarihi tazeleme).
-DEMO_SMURFING_START = datetime(2026, 9, 28, 15, 0, 0)
-DEMO_NIGHT_TIME = datetime(2026, 9, 29, 3, 12, 0)
-DEMO_EXIT_TIME = DEMO_NIGHT_TIME + timedelta(minutes=12)
-DEMO_WINDOW_AS_OF = datetime(2026, 9, 29, 4, 15, 0)
+
+def _demo_display_iban(iban: str) -> str:
+    """Eski sentetik CSV'deki kısa IBAN'ları yalnız demo görünümü için normalize et."""
+    digits = "".join(char for char in iban.upper() if char.isdigit())
+    return "TR" + digits.zfill(24)[-24:]
+
+@dataclass(frozen=True)
+class DemoTimeline:
+    smurfing_start: datetime
+    night_time: datetime
+    exit_time: datetime
+    window_as_of: datetime
+
+
+def get_demo_timeline(now: datetime | None = None) -> DemoTimeline:
+    """Her demo için taze ama deterministik göreli zaman çizelgesi üretir.
+
+    Gece transferi KPN-101'in literal 02:00–05:00 kontrolü için daima 03:12'de
+    kalır. Takvim günü ise her çalıştırmada yeniden hesaplanır; böylece son 24
+    saat ekranları sabit tarih yüzünden boşalmaz.
+    """
+    now = now or datetime.utcnow()
+    night_date = (now + timedelta(days=1)).date()
+    night_time = datetime.combine(night_date, datetime.min.time()).replace(hour=3, minute=12)
+    return DemoTimeline(
+        smurfing_start=(night_time - timedelta(days=1)).replace(hour=15, minute=0),
+        night_time=night_time,
+        exit_time=night_time + timedelta(minutes=12),
+        window_as_of=night_time.replace(hour=4, minute=15),
+    )
 
 # ── Demo adımları ─────────────────────────────────────────────────────────────
 
@@ -202,7 +222,7 @@ async def _clear_previous_demo_records(
     )
 
 
-async def _seed_background_traffic(as_of: datetime) -> int:
+async def _seed_background_traffic(as_of: datetime, db: AsyncSession) -> int:
     """Senaryodan önce 24 saatlik pencereye normal banka trafiği yükler.
 
     Model, içinde gerçek trafik olan 24 saatlik pencerelerle eğitildi. Demo boş
@@ -210,6 +230,11 @@ async def _seed_background_traffic(as_of: datetime) -> int:
     oluyor; bu, modelin hiç görmediği bir dağılım üretip skorları anlamsız
     kılıyordu. İşlemler yalnızca kayan pencereye yazılır, veritabanına değil:
     amaç skorlamayı gerçekçi kılmak, analist ekranını doldurmak değil.
+
+    Ayrıca son 96 saatteki normal örnekler deterministik biçimde 24 saatlik
+    gösterim penceresine sıkıştırılarak veritabanına yazılır. Bu kayıtlar açıkça
+    etiketlidir; Dashboard'da hacmi gerçekçi gösterir fakat demo alarmlarına,
+    model değerlendirme metriklerine veya KPN sonuçlarına dahil edilmez.
     """
     import csv
 
@@ -221,9 +246,36 @@ async def _seed_background_traffic(as_of: datetime) -> int:
     with open(path, newline="") as f:
         rows = [r for r in csv.DictReader(f) if r["is_suspicious"] == "0"]
 
+    from sqlalchemy import delete
+
+    await db.execute(delete(Transaction).where(Transaction.description == DEMO_BACKGROUND_MARKER))
+
     last = datetime.fromisoformat(rows[-1]["timestamp"])
     shift = as_of - last
     window_start = last - timedelta(hours=24)
+    visual_start = last - timedelta(hours=96)
+    visual_rows = [r for r in rows if datetime.fromisoformat(r["timestamp"]) > visual_start]
+    visual_span = (last - visual_start).total_seconds()
+    visual_accounts = {
+        _demo_display_iban(iban)
+        for r in visual_rows
+        for iban in (r["sender_iban"], r["receiver_iban"])
+    }
+    for iban in visual_accounts:
+        await _ensure_account(db, iban)
+    for r in visual_rows:
+        source_ts = datetime.fromisoformat(r["timestamp"])
+        display_ts = as_of - timedelta(hours=24) + timedelta(
+            seconds=(source_ts - visual_start).total_seconds() / visual_span * 24 * 3600
+        )
+        db.add(Transaction(
+            sender_iban=_demo_display_iban(r["sender_iban"]),
+            receiver_iban=_demo_display_iban(r["receiver_iban"]),
+            amount=float(r["amount"]), currency="TRY", channel=TransactionChannel(r["channel"]),
+            timestamp=display_ts, description=DEMO_BACKGROUND_MARKER,
+            risk_score=0.0, kpn_codes=[], feature_vector={},
+        ))
+    await db.flush()
     seeded = 0
     for r in rows:
         ts = datetime.fromisoformat(r["timestamp"])
@@ -241,12 +293,12 @@ async def _seed_background_traffic(as_of: datetime) -> int:
     return seeded
 
 
-async def _analyze(tx: Transaction, db: AsyncSession) -> dict:
+async def _analyze(tx: Transaction, db: AsyncSession, *, window_as_of: datetime) -> dict:
     # Süre yalnız motorun kendisi: animasyon için konan sleep'ler dahil değil.
     started = time.perf_counter()
     try:
         result = await aml_engine.analyze_transaction(
-            tx, db, window_as_of=DEMO_WINDOW_AS_OF
+            tx, db, window_as_of=window_as_of
         )
         return {
             "risk_score": result.risk_score,
@@ -261,6 +313,44 @@ async def _analyze(tx: Transaction, db: AsyncSession) -> dict:
                          tx.sender_iban, tx.receiver_iban)
         return {"risk_score": 0.0, "kpn_codes": [], "alert_ids": [], "error": str(exc),
                 "analysis_ms": (time.perf_counter() - started) * 1000}
+
+
+async def _stage_demo_alerts(alert_ids: list, db: AsyncSession) -> None:
+    """Kanban'ın demo başlangıç görünümünü gerçekçi iş akışıyla kurar.
+
+    Motor her yeni alarmı OPEN üretir. Sunum senaryosunda yalnız demo kayıtları,
+    analistin zaten başlattığı incelemeleri de gösterecek şekilde dağıtılır;
+    üretim alarm oluşturma davranışı değişmez.
+    """
+    from sqlalchemy import select
+
+    unique_ids = list(dict.fromkeys(alert_ids))
+    if not unique_ids:
+        return
+    alerts = list((await db.execute(
+        select(Alert).where(Alert.id.in_(unique_ids)).order_by(Alert.created_at.desc())
+    )).scalars())
+    statuses = (
+        [AlertStatus.OPEN] * 4
+        + [AlertStatus.INVESTIGATING] * 2
+        + [AlertStatus.ESCALATED, AlertStatus.CLOSED, AlertStatus.FALSE_POSITIVE]
+    )
+    for alert, status in zip(alerts, statuses):
+        alert.status = status
+        if status == AlertStatus.INVESTIGATING:
+            alert.assigned_to = "demo_analyst"
+            alert.analyst_note = "İlk inceleme başlatıldı."
+        elif status == AlertStatus.ESCALATED:
+            alert.assigned_to = "uyum_ekibi"
+            alert.analyst_note = "Uyum birimine eskale edildi; karar bekleniyor."
+        elif status == AlertStatus.CLOSED:
+            alert.assigned_to = "demo_analyst"
+            alert.analyst_note = "İnceleme tamamlandı; vaka kaydı kapatıldı."
+            alert.closed_at = datetime.utcnow()
+        elif status == AlertStatus.FALSE_POSITIVE:
+            alert.assigned_to = "demo_analyst"
+            alert.analyst_note = "Belge ve müşteri profiliyle doğrulandı; yanlış pozitif."
+            alert.closed_at = datetime.utcnow()
 
 
 def _try(amount: float) -> str:
@@ -294,6 +384,11 @@ async def run_demo_scenario() -> None:
 
 async def _run_demo_inner(db: AsyncSession) -> None:
     t0 = time.perf_counter()
+    timeline = get_demo_timeline()
+    # Demo kayıtları mantıksal senaryo saatinde tutulur. Dashboard'un 24 saat
+    # filtresi de aynı referansı kullanır; böylece geleceğe/ geçmişe düşen demo
+    # kayıtları grafikte kaybolmaz.
+    demo_manager.set_reference_time(timeline.window_as_of)
     demo_ibans = (
         AHMET_IBAN,
         *MULE_IBANS,
@@ -338,7 +433,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
         },
     })
 
-    background_count = await _seed_background_traffic(DEMO_WINDOW_AS_OF)
+    background_count = await _seed_background_traffic(timeline.window_as_of, db)
     await asyncio.sleep(1.5)
 
     # ADIM 2 — Dolandırıcı ağı kuruluyor
@@ -368,7 +463,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
             sender_iban=mule, receiver_iban=AHMET_IBAN,
             amount=amount, currency="TRY",
             channel=TransactionChannel.FAST,
-            timestamp=DEMO_SMURFING_START + timedelta(minutes=i),
+            timestamp=timeline.smurfing_start + timedelta(minutes=i),
         )
         db.add(tx)
         smurfing_txs.append(tx)
@@ -379,7 +474,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     # girmediği için Ahmet'in in-degree'sini 3'e düşürüp KPN-102'yi susturuyordu.
     analysis_results = []
     for tx in smurfing_txs:
-        res = await _analyze(tx, db)
+        res = await _analyze(tx, db, window_as_of=timeline.window_as_of)
         analysis_results.append(res)
 
     smurf_total = sum(tx.amount for tx in smurfing_txs)
@@ -414,11 +509,11 @@ async def _run_demo_inner(db: AsyncSession) -> None:
         receiver_iban=AHMET_IBAN,
         amount=142_500.0, currency="TRY",
         channel=TransactionChannel.EFT,
-        timestamp=DEMO_NIGHT_TIME,
+        timestamp=timeline.night_time,
     )
     db.add(night_tx)
     await db.flush()
-    night_res = await _analyze(night_tx, db)
+    night_res = await _analyze(night_tx, db, window_as_of=timeline.window_as_of)
 
     night_score = float(night_res.get("risk_score", 0.0))
     night_codes = night_res.get("kpn_codes", [])
@@ -450,11 +545,11 @@ async def _run_demo_inner(db: AsyncSession) -> None:
         receiver_iban=RECIPIENT_IBAN,
         amount=138_000.0, currency="TRY",
         channel=TransactionChannel.EFT,
-        timestamp=DEMO_EXIT_TIME,
+        timestamp=timeline.exit_time,
     )
     db.add(exit_tx)
     await db.flush()
-    exit_res = await _analyze(exit_tx, db)
+    exit_res = await _analyze(exit_tx, db, window_as_of=timeline.window_as_of)
 
     # ── Katmanlı dağıtım: ARA-1 → 3 dağıtım hesabı → 2 çıkış ──────────────
     # Zincir aynı pencerede kalıyor ki her kademede station_score tetiklensin.
@@ -466,7 +561,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
             sender_iban=RECIPIENT_IBAN, receiver_iban=dest,
             amount=amount, currency="TRY",
             channel=TransactionChannel.FAST,
-            timestamp=DEMO_EXIT_TIME + timedelta(minutes=7 + i * 3),
+            timestamp=timeline.exit_time + timedelta(minutes=7 + i * 3),
         ))
 
     exit_pairs = [
@@ -479,7 +574,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
             sender_iban=sender, receiver_iban=dest,
             amount=amount, currency="TRY",
             channel=TransactionChannel.EFT,
-            timestamp=DEMO_NIGHT_TIME.replace(minute=minute),
+            timestamp=timeline.night_time.replace(minute=minute),
         ))
 
     for tx in layer_txs:
@@ -487,7 +582,7 @@ async def _run_demo_inner(db: AsyncSession) -> None:
     await db.flush()
 
     # Hepsi analiz edilir — risk 0.00 kalan işlem bırakmıyoruz.
-    layer_results = [await _analyze(tx, db) for tx in layer_txs]
+    layer_results = [await _analyze(tx, db, window_as_of=timeline.window_as_of) for tx in layer_txs]
 
     exit_score = float(exit_res.get("risk_score", 0.0))
     exit_codes = exit_res.get("kpn_codes", [])
@@ -560,6 +655,10 @@ async def _run_demo_inner(db: AsyncSession) -> None:
         for res in (*analysis_results, night_res, exit_res, *layer_results)
         for aid in res.get("alert_ids", [])
     ]
+    await _stage_demo_alerts(all_alert_ids, db)
+    # Demo yeni işlemlerle vaka grafını güncelledi; önceki provadan kalan
+    # 30 saniyelik account-graph cache'i sunum ekranına taşınmasın.
+    invalidate_account_graph()
     # Ahmet'in dahil olduğu işlemler: smurfing girişleri, gece girişi, çıkış.
     ahmet_alerted = [r for r in (*analysis_results, night_res, exit_res) if r.get("alert_ids")]
     ahmet_peak = max((r["risk_score"] for r in ahmet_alerted), default=0.0)

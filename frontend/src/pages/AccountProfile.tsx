@@ -1,8 +1,8 @@
 import { useParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, AlertTriangle, Network, Lock, ShieldBan } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Network, ShieldBan } from "lucide-react";
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid,
+  ComposedChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
 import { api, ApiError } from "@/lib/api";
@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import ShapWaterfall from "@/components/ShapWaterfall";
 import NetworkGraph from "@/components/NetworkGraph";
-import { maskIban, formatTRY, relativeTime } from "@/lib/utils";
+import { maskIban, formatTRY, formatExactDateTime, formatExactTime } from "@/lib/utils";
 import { CHART, RISK_LABEL_TR, riskColor, riskLevel } from "@/lib/riskPalette";
 
 function WatchlistToggle({ iban }: { iban: string }) {
@@ -86,7 +86,7 @@ export default function AccountProfile() {
       fetchWithFallback(
         "transactions",
         async () =>
-          toTransactionViews(await api.listTransactions({ sender_iban: iban!, size: "6" })),
+          toTransactionViews(await api.listTransactions({ account_iban: iban!, size: "6" })),
         // Uydurma yedek yok: API'ye ulaşılamazsa hata gösterilir.
         { fallback: [], emptyValue: [] },
       ),
@@ -114,7 +114,7 @@ export default function AccountProfile() {
     queryFn: () =>
       fetchWithFallback(
         "accounts/graph",
-        async () => toNetworkGraphView(await api.getAccountGraph(iban!, 1)),
+        async () => toNetworkGraphView(await api.getAccountGraph(iban!, 2, 24)),
         { fallback: emptyNetworkGraphView, emptyValue: emptyNetworkGraphView },
       ),
     enabled: !!iban,
@@ -130,8 +130,10 @@ export default function AccountProfile() {
   const color = riskColor(p.risk_score);
   const label = RISK_LABEL_TR[riskLevel(p.risk_score)];
 
-  const riskHistory = p.risk_history.map((r) => ({
+  const riskHistory = [...p.risk_history].reverse().map((r, index) => ({
+    index,
     date: r.date,
+    time: formatExactTime(r.date),
     risk: +(r.risk_score * 100).toFixed(1),
   }));
 
@@ -158,14 +160,9 @@ export default function AccountProfile() {
             Network Grafiği
           </Button>
           {iban && <WatchlistToggle iban={iban} />}
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={() => window.alert("Bu özellik demo kapsamında değildir.")}
-          >
-            <Lock size={14} />
-            Kilitle
-          </Button>
+          <Badge variant="neutral" title="KAPAN otomatik blokaj yapmaz; nihai karar analistindir.">
+            Otomatik blokaj yok
+          </Badge>
         </div>
       </div>
 
@@ -177,6 +174,12 @@ export default function AccountProfile() {
             <CardContent className="pt-5 text-center">
               {profileDown ? (
                 <ErrorState title="Hesap verisi yüklenemedi" detail={profile?.error ?? "API'ye ulaşılamadı."} />
+              ) : riskHistory.length === 0 ? (
+                <EmptyState
+                  title="Risk geçmişi yok"
+                  hint="Bu hesap için gösterilecek işlem risk kaydı bulunmuyor."
+                  className="border-0 bg-transparent p-4"
+                />
               ) : (
               <>
               <div className="text-6xl font-black mb-1" style={{ color }}>
@@ -237,7 +240,7 @@ export default function AccountProfile() {
                   <div key={a.id} className="flex items-center justify-between text-xs">
                     <KpnBadge code={a.kpn_code} />
                     <SeverityBadge severity={a.severity} />
-                    <span className="text-slate-600">{relativeTime(a.created_at)}</span>
+                    <span className="text-slate-600" title={formatExactDateTime(a.created_at)}>{formatExactDateTime(a.created_at)}</span>
                   </div>
                 ))
               )}
@@ -249,27 +252,47 @@ export default function AccountProfile() {
         <div className="col-span-2 space-y-4">
           {/* Risk timeline */}
           <Card>
-            <CardHeader><CardTitle>30 Günlük Risk Geçmişi</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle>İşlem Risk Geçmişi</CardTitle>
+              <p className="text-[11px] text-slate-500">Son 30 işlem; kırmızı noktalar eşik üzerindeki risk skorlarını gösterir.</p>
+            </CardHeader>
             <CardContent>
               {profileDown ? (
                 <ErrorState title="Risk geçmişi yüklenemedi" detail={profile?.error ?? "API'ye ulaşılamadı."} />
               ) : (
               <ResponsiveContainer width="100%" height={160}>
-                <LineChart data={riskHistory} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
+                <ComposedChart data={riskHistory} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
-                  <XAxis dataKey="date" tick={{ fill: CHART.axis, fontSize: 9 }} tickLine={false} interval={4} />
+                  <XAxis
+                    dataKey="index"
+                    tick={{ fill: CHART.axis, fontSize: 9 }}
+                    tickLine={false}
+                    interval="preserveStartEnd"
+                    tickFormatter={(value: number) => riskHistory[value]?.time ?? ""}
+                  />
                   <YAxis domain={[0, 100]} tick={{ fill: CHART.axis, fontSize: 9 }} tickLine={false} axisLine={false} />
                   <Tooltip
                     contentStyle={{ background: CHART.tooltipBg, border: `1px solid ${CHART.grid}`, borderRadius: 8, fontSize: 11 }}
                     labelStyle={{ color: CHART.tooltipLabel }}
+                    labelFormatter={(value) => riskHistory[Number(value)]?.date ? formatExactDateTime(riskHistory[Number(value)].date) : ""}
                     formatter={(v: number) => [`${v}%`, "Risk"]}
                   />
                   <Line
                     type="monotone" dataKey="risk" stroke={color}
-                    strokeWidth={2} dot={false}
+                    strokeWidth={2}
+                    dot={(props: { cx?: number; cy?: number; payload?: { risk: number } }) => (
+                      <circle
+                        cx={props.cx}
+                        cy={props.cy}
+                        r={props.payload && props.payload.risk >= 55 ? 4 : 2.5}
+                        fill={props.payload && props.payload.risk >= 55 ? riskColor(props.payload.risk / 100) : color}
+                        stroke={CHART.tooltipBg}
+                        strokeWidth={1.5}
+                      />
+                    )}
                     activeDot={{ r: 4, fill: color }}
                   />
-                </LineChart>
+                </ComposedChart>
               </ResponsiveContainer>
               )}
             </CardContent>
@@ -302,8 +325,8 @@ export default function AccountProfile() {
                 <tbody className="divide-y divide-slate-800/50">
                   {transactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="py-2 text-slate-500">{relativeTime(tx.created_at)}</td>
-                      <td className="py-2 font-mono text-slate-300">{maskIban(tx.receiver_iban)}</td>
+                      <td className="py-2 text-slate-500" title={formatExactDateTime(tx.created_at)}>{formatExactDateTime(tx.created_at)}</td>
+                      <td className="py-2 font-mono text-slate-300">{maskIban(tx.sender_iban === iban ? tx.receiver_iban : tx.sender_iban)}</td>
                       <td className="py-2 text-right text-slate-200">{formatTRY(tx.amount)}</td>
                       <td className="py-2 text-right font-bold" style={{ color: riskColor(tx.risk_score) }}>
                         {Math.round(tx.risk_score * 100)}
@@ -323,17 +346,29 @@ export default function AccountProfile() {
 
           {/* SHAP + Mini graph */}
           <div className="grid grid-cols-2 gap-4">
-            {shapAlert?.shap_values && (
+            {shapAlert?.shap_values ? (
               <Card>
                 <CardHeader><CardTitle>SHAP Özellik Etkisi</CardTitle></CardHeader>
                 <CardContent>
                   <ShapWaterfall shapValues={shapAlert.shap_values} topN={6} />
                 </CardContent>
               </Card>
+            ) : (
+              <Card>
+                <CardHeader><CardTitle>SHAP Özellik Etkisi</CardTitle></CardHeader>
+                <CardContent>
+                  <EmptyState
+                    title="Bu hesap için açıklama verisi yok"
+                    hint="SHAP katkıları yalnızca uyarı üretilen işlemlerde saklanır."
+                    className="border-0 bg-transparent p-4"
+                  />
+                </CardContent>
+              </Card>
             )}
             <Card>
               <CardHeader><CardTitle>Yakın Çevre Ağı</CardTitle></CardHeader>
-              <div style={{ height: 200 }}>
+              <CardContent className="pt-0">
+              <div style={{ height: 260 }}>
                 {graphLoading ? (
                   <div className="p-4">
                     <Skeleton className="h-[168px] rounded-xl" />
@@ -360,9 +395,11 @@ export default function AccountProfile() {
                     nodes={graphResult?.data.nodes ?? []}
                     links={graphResult?.data.links ?? []}
                     selectedId={iban}
+                    showLegend={false}
                   />
                 )}
               </div>
+              </CardContent>
             </Card>
           </div>
         </div>

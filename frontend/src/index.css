@@ -14,25 +14,33 @@
   :root {
     color-scheme: dark;
 
-    --color-risk-low: #10B981;
+    --color-risk-low: #39F58A;
     --color-risk-medium: #F59E0B;
     --color-risk-high: #F97316;
     --color-risk-critical: #EF4444;
 
-    --color-accent: #0EA5E9;
+    --color-safe: #39F58A;
 
-    --color-surface-0: #020617;
-    --color-surface-1: #0f172a;
-    --color-surface-2: #1e293b;
+    --color-accent: #22B8F0;
 
-    --color-edge: #1e293b;
-    --color-edge-strong: #334155;
+    /* Daha açık lacivert yüzeyler: projeksiyonda metin ve kart sınırları kaybolmasın. */
+    --color-surface-0: #0a1a2c;
+    --color-surface-1: #142b45;
+    --color-surface-2: #294463;
 
-    --color-fg: #e2e8f0;
-    --color-fg-muted: #94a3b8;
-    --color-fg-subtle: #64748b;
+    --color-edge: #294463;
+    --color-edge-strong: #426783;
+
+    --color-fg: #edf3fb;
+    --color-fg-muted: #a9b9ce;
+    --color-fg-subtle: #7f93ab;
   }
-  body { font-family: "Inter", system-ui, sans-serif; }
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 88% 4%, rgba(57, 245, 138, 0.08), transparent 28%),
+      var(--color-surface-0);
+  }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: var(--color-surface-1); }
   ::-webkit-scrollbar-thumb { background: var(--color-edge-strong); border-radius: 3px; }

@@ -4,7 +4,7 @@ Teknofest Finansal Teknolojiler Yarışması — AML Karar Destek Sistemi
 
 ## Proje Özeti
 
-KAPAN, gerçek zamanlı işlem akışları üzerinde **24 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak şüpheli işlemleri tespit eden ve **KPN (Kara Para Nitelendirme) tipologilerine** göre sınıflandıran bir AML karar destek sistemidir.
+KAPAN, işlem bazlı anlık analiz akışında **24 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak sentetik test etiketleriyle işaretlenmiş şüpheli işlemleri değerlendiren ve **KPN (Kara Para Nitelendirme) tipolojilerine** göre sınıflandıran bir AML karar destek sistemidir.
 
 ## Model Metrikleri
 
@@ -19,6 +19,8 @@ pencere, o pencereden kurulan graf. Aşağıdaki rakamlar bu yolla ölçülmüş
 | **Recall (eşik 0.55)** | 0.632 | 0.608 |
 | **N örnekler** | 14,865 | 14,866 |
 | **Pozitif oranı** | 2.27% | 2.02% |
+
+Bu metrikler sentetik veri üreticisinin `is_suspicious` etiketine göre hesaplanmıştır; gerçek banka vakası veya üretim başarısı garantisi değildir.
 
 Eğitim kümesi: 69,370 örnek, pozitif oranı 2.11%.
 CV avg precision (TimeSeriesSplit(n_splits=5)): 0.7443 ± 0.0325
@@ -136,7 +138,7 @@ pytest tests/ -v
 
 | Metod  | Endpoint                          | Açıklama                              |
 |--------|-----------------------------------|---------------------------------------|
-| POST   | `/api/v1/transactions/`           | İşlem gönder & gerçek zamanlı skora  |
+| POST   | `/api/v1/transactions/`           | İşlem gönder & anlık risk skoru      |
 | GET    | `/api/v1/transactions/`           | İşlemleri listele (filtreli)          |
 | GET    | `/api/v1/transactions/{id}`       | İşlem detayı                          |
 
@@ -207,7 +209,7 @@ Bilinen açıklar — üretimden önce kapatılmalı:
 - **Sentetik veri:** Demo ve eğitim `simulation/` verisiyle yapılmıştır; gerçek işlem topolojisini tam temsil etmeyebilir.
 - **Hesap havuzu kısayolu:** Sentetik üreticide normal işlemler sabit bir hesap havuzundan, şüpheli işlemler her senaryoda yeni hesaplardan geliyor; model ağırlıklı olarak bu ayrımı öğreniyor.
 - **Alarm sayımı:** İşlem başına en çok bir alarm açılır. Alarm, skor karar eşiğini aşıp en az bir KPN kuralı tetiklendiğinde ya da taraflardan biri izleme listesindeyse (KPN-110) oluşur. Birden fazla kural tetiklenirse alarm tek bir ana kodla kaydedilir — önce KPN-110, sonra kural motorunun öncelik sırasındaki ilk tipoloji kuralı (`explainer._ALL_RULES`); KPN-999 yalnız başka kural yoksa. Diğer kodlar işlem kaydında durur ama alarm ve vaka özetinde görünmez; bu yüzden alarm sayısı tetiklenen kural sayısından azdır.
-- **KPN-105, 106, 107 devre dışı:** Bu kuralların okuduğu alanlar (işlem hızı, ani artış, profil sapması, yeni karşı taraf oranı, geçmiş risk, karşı taraf alarm sayısı) özellik çıkarımından dönmüyor; kurallar bu yüzden hiç tetiklenemiyor. KPN-104'ün hız koşulu da aynı nedenle çalışmıyor, yapılandırma (structuring) koşulu çalışıyor.
+- **Kural bağlamı ile model girişi ayrıdır:** KPN-104/105/106/107 için işlem hızı, profil sapması ve karşı taraf riski canlı özellik çıkarımından kurala iletilir. Bu sinyaller eğitim artefaktının 24 model girişine eklenmez; onları modele dahil etmek için yeniden eğitim ve metrik doğrulaması gerekir.
 - **24 saatlik kayan pencere:** Her işlemde pencerenin grafı yeniden kuruluyor; çok yüksek işlem hacminde gecikme artar.
 
 ## Proje Yapısı

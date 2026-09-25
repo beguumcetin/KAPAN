@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.alert import Alert, AlertSeverity, AlertStatus
+from app.models.audit_event import AuditEvent  # Model metadata'sına kaydolur.
 from app.models.transaction import Transaction
 from app.schemas.alert import (
     AlertListResponse,
@@ -17,6 +18,7 @@ from app.schemas.alert import (
     AlertStatsResponse,
     AlertUpdate,
 )
+from app.services.audit import record_audit_event
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -209,6 +211,19 @@ async def update_alert_status(
         alert.analyst_note = payload.analyst_note
     if payload.assigned_to is not None:
         alert.assigned_to = payload.assigned_to
+
+    if any(value is not None for value in (payload.status, payload.analyst_note, payload.assigned_to)):
+        await record_audit_event(
+            db,
+            entity_type="alert",
+            entity_id=str(alert.id),
+            action="alert_updated",
+            actor=payload.assigned_to or "analyst",
+            detail={
+                "status": alert.status.value if hasattr(alert.status, "value") else str(alert.status),
+                "has_note": payload.analyst_note is not None,
+            },
+        )
 
     await db.flush()
 

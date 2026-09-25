@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,8 +55,7 @@ class AnalysisResult(BaseModel):
     alert_severity: str | None = None
     features: dict[str, float]
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 def _severity(risk_score: float) -> AlertSeverity:
@@ -123,6 +122,7 @@ class AMLEngine:
             baseline=sender_bl,
             historical_risk=hist_risk,
             counterparty_alert_count=alert_count,
+            reference_time=window_as_of,
         )
 
         # 5. ML predict

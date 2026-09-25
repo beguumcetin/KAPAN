@@ -136,7 +136,10 @@ def test_watchlist_endpoints(tmp_path):
                 assert (await c.delete(f"/api/v1/watchlist/{LISTED}")).status_code == 404
 
                 rules = (await c.get("/api/v1/kpn/rules")).json()["items"]
-                assert any(r["code"] == "KPN-110" for r in rules)
+                watchlist_rule = next(r for r in rules if r["code"] == "KPN-110")
+                assert "zorunlu inceleme" in watchlist_rule["description"]
+                assert watchlist_rule["trigger_summary"]
+                assert watchlist_rule["analyst_action"]
 
                 # Canlı skorlama yanıtı, düşük skorlu işlemde bile KPN-110 alarmını
                 # KRİTİK olarak bildirmeli (veritabanındaki alarmla aynı).

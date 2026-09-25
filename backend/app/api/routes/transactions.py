@@ -5,7 +5,7 @@ from typing import Annotated
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -18,6 +18,7 @@ from app.schemas.transaction import (
     TransactionScoreResponse,
 )
 from app.services.aml_engine import AnalysisResult, aml_engine
+from app.services.account_graph import invalidate_account_graph
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -71,6 +72,12 @@ async def analyze_transaction(
 
     result: AnalysisResult = await aml_engine.analyze_transaction(tx, db)
 
+    # Vaka dosyasındaki kısa TTL'li ego grafı yeni işlemden sonra bayat
+    # kalmamalı. Commit öncesi temizlemek güvenlidir; hata olursa sonraki
+    # istekte grafik yeniden kurulacaktır.
+    invalidate_account_graph(payload.sender_iban)
+    invalidate_account_graph(payload.receiver_iban)
+
     return TransactionScoreResponse(
         transaction_id=result.transaction_id,
         risk_score=result.risk_score,
@@ -104,9 +111,11 @@ async def list_transactions(
     size: int = Query(default=50, ge=1, le=500),
     sender_iban: str | None = None,
     receiver_iban: str | None = None,
+    account_iban: str | None = None,
     min_risk: float | None = Query(default=None, ge=0.0, le=1.0),
     start_time: datetime | None = None,
     end_time: datetime | None = None,
+    include_demo_background: bool = False,
 ) -> TransactionListResponse:
     """
     **Örnek curl:**
@@ -115,10 +124,19 @@ async def list_transactions(
     ```
     """
     query = select(Transaction).order_by(desc(Transaction.timestamp))
+    # Dashboard hacmi göstermek için demo normal trafiğini saklar; Canlı İzleme
+    # ise varsayılan olarak analistin inceleyeceği ana senaryoyu gösterir.
+    if not include_demo_background:
+        query = query.where(or_(
+            Transaction.description.is_(None),
+            Transaction.description != "KAPAN_DEMO_NORMAL_BACKGROUND",
+        ))
     if sender_iban:
         query = query.where(Transaction.sender_iban == sender_iban)
     if receiver_iban:
         query = query.where(Transaction.receiver_iban == receiver_iban)
+    if account_iban:
+        query = query.where(or_(Transaction.sender_iban == account_iban, Transaction.receiver_iban == account_iban))
     if min_risk is not None:
         query = query.where(Transaction.risk_score >= min_risk)
     if start_time:

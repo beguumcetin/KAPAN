@@ -36,3 +36,24 @@ export function relativeTime(iso: string | null | undefined): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)}sa önce`;
   return new Date(iso).toLocaleDateString("tr-TR");
 }
+
+/** İşlem zamanını demo ekranlarında göreli ifadeler yerine kesin gösterir. */
+export function formatExactDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatExactTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+}

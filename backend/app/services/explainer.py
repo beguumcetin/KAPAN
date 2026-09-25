@@ -31,6 +31,8 @@ class KPNRule(BaseModel):
     description: str
     severity: Severity
     threshold: float = 0.0          # feature threshold that triggers this rule
+    trigger_summary: str = ""
+    analyst_action: str = "İşlem ve karşı taraf bağlamını inceleyin."
 
     def evaluate(self, features: dict[str, float], risk_score: float) -> bool:
         raise NotImplementedError
@@ -41,6 +43,8 @@ class _NightAnomaly(KPNRule):
     name: str = "Gece Yarısı Anomalisi"
     description: str = "02:00-05:00 saatleri arasında gerçekleşen yüksek tutarlı transfer"
     severity: Severity = "MEDIUM"
+    trigger_summary: str = "Gece işlem oranı %30'u ve işlem tutarının log ölçeği 9.0'ı aşar."
+    analyst_action: str = "İşlem saatini, tutarı ve hesap sahibinin olağan davranışını doğrulayın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("night_tx_ratio", 0) > 0.3 and f.get("log_amount", 0) > 9.0
@@ -51,6 +55,8 @@ class _StarTopologyFanIn(KPNRule):
     name: str = "Yıldız Topolojisi / Fan-In"
     description: str = "Merkezi hesaba çok sayıda küçük transfer — olası kara para aracı hesabı"
     severity: Severity = "HIGH"
+    trigger_summary: str = "Fan-in veya yıldız topolojisi skoru, merkezi hesapta yoğunlaşmayı gösterir."
+    analyst_action: str = "Gönderenlerin ortak sahiplik ve işlem gerekçesi ilişkisini inceleyin."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("star_topology_score", 0) > 0.4 or f.get("fan_in_score", 0) > 0.5
@@ -61,6 +67,8 @@ class _StationAccount(KPNRule):
     name: str = "İstasyon Hesap"
     description: str = "Gelen fonun ≥90'ı 15 dakika içinde çıkıyor — transit hesap"
     severity: Severity = "HIGH"
+    trigger_summary: str = "İstasyon skoru 0.60'ı aşar; gelen fon kısa sürede çıkışa yönelir."
+    analyst_action: str = "Giriş-çıkış tutarlarını, süreyi ve nihai alıcıları vaka dosyasında doğrulayın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("station_score", 0) > 0.6
@@ -71,6 +79,8 @@ class _SmurfingPattern(KPNRule):
     name: str = "Smurfing Deseni"
     description: str = "BDDK eşiği altında parçalanmış transferler — yapısal parçalama"
     severity: Severity = "HIGH"
+    trigger_summary: str = "Yapılandırma skoru 0.50'yi veya yüksek hız-düşük tekil tutar örüntüsünü aşar."
+    analyst_action: str = "Parçalanmış tutarları aynı alıcı, zaman penceresi ve ilişki ağıyla birlikte değerlendirin."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("structuring_score", 0) > 0.5 or (
@@ -83,6 +93,8 @@ class _VelocityBurst(KPNRule):
     name: str = "Hız Anomalisi"
     description: str = "Kısa sürede yoğun işlem hareketi — burst pattern"
     severity: Severity = "MEDIUM"
+    trigger_summary: str = "Burst skoru 0.60'ı ya da son bir saatteki gönderim sayısı 8'i aşar."
+    analyst_action: str = "Hızlanmanın maaş, fatura veya kampanya gibi meşru bir açıklaması olup olmadığını kontrol edin."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("burst_score", 0) > 0.6 or f.get("tx_velocity_1h", 0) > 8
@@ -93,6 +105,8 @@ class _BehavioralDeviation(KPNRule):
     name: str = "Davranışsal Sapma"
     description: str = "Hesabın geçmiş profiliyle tutarsız tutar veya kanal kullanımı"
     severity: Severity = "MEDIUM"
+    trigger_summary: str = "Tutar hesap baz çizgisinin 5 katını aşar veya yeni karşı taraf oranı %80'in üzerindedir."
+    analyst_action: str = "Hesabın geçmiş tutar, kanal ve karşı taraf profilini müşteri bilgisiyle karşılaştırın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return (
@@ -106,6 +120,8 @@ class _HighRiskCounterparty(KPNRule):
     name: str = "Yüksek Riskli Karşı Taraf"
     description: str = "Daha önce uyarı almış hesapla işlem"
     severity: Severity = "HIGH"
+    trigger_summary: str = "Taraflardan birinin geçmiş riski 0.60'ı aşar veya karşı tarafın en az 3 alarmı vardır."
+    analyst_action: str = "Karşı tarafın açık vakalarını, önceki alarmlarını ve ağdaki rolünü inceleyin."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return (
@@ -120,6 +136,8 @@ class _NetworkHub(KPNRule):
     name: str = "Ağ Merkeziliği — Transit Hub"
     description: str = "Yüksek betweenness centrality — ağda kritik köprü konumu"
     severity: Severity = "MEDIUM"
+    trigger_summary: str = "Normalize betweenness centrality 0.10'u aşar; hesap ağda köprü rolündedir."
+    analyst_action: str = "Hesaptan geçen farklı para akışlarının kaynak ve hedeflerini ayrı kollarda doğrulayın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("betweenness_centrality", 0) > 0.10
@@ -133,6 +151,8 @@ class _WatchlistMatch(KPNRule):
         "bağımsız zorunlu inceleme"
     )
     severity: Severity = "CRITICAL"
+    trigger_summary: str = "Gönderen veya alıcı, kurumun IBAN tabanlı iç izleme listesinde yer alır."
+    analyst_action: str = "Zorunlu inceleme başlatın; kurum politikasındaki yaptırım ve eskalasyon prosedürünü uygulayın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return f.get("watchlist_hit", 0) >= 1
@@ -143,6 +163,8 @@ class _CriticalRisk(KPNRule):
     name: str = "Kritik Risk Skoru"
     description: str = "Model risk skoru 0.95 eşiğini aştı — acil inceleme gerekli"
     severity: Severity = "CRITICAL"
+    trigger_summary: str = "Makine öğrenmesi risk skoru 0.95 veya üzerindedir."
+    analyst_action: str = "SHAP gerekçelerini ve tetiklenen diğer KPN kodlarını analist incelemesine alın."
 
     def evaluate(self, f: dict[str, float], risk_score: float) -> bool:
         return risk_score >= 0.95

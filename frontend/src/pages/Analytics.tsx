@@ -47,6 +47,7 @@ export default function Analytics() {
 
   const selection = metrics?.threshold_selection ?? null;
   const prodThreshold = metrics?.model_threshold ?? selection?.selected.threshold ?? null;
+  const selectedTest = metrics?.threshold_metrics?.find((row) => row.selected);
 
   const curveMissing =
     "Eğri noktaları metrics.json'da yok. `python -m model.evaluate` çalıştırın.";
@@ -68,6 +69,40 @@ export default function Analytics() {
           {evalSet ? `${formatNum(evalSet.n_samples)} Test Örneği` : "Test seti —"}
         </Badge>
       </div>
+
+      <div className="rounded-xl border border-brand/20 bg-brand/5 px-4 py-3 text-sm leading-relaxed text-slate-400">
+        <span className="font-semibold text-brand">Değerlendirme özeti: </span>
+        ROC-AUC modelin ayırt etme gücünü, Average Precision ise dengesiz AML verisinde alarm kalitesini gösterir.
+        Canlı çalışma karşılaştırması etiketli başarı metriği değildir; model ve kural katmanının birlikte görünürlüğünü gösterir.
+      </div>
+
+      {selectedTest && metrics?.evaluation_set && (
+        <Card className="border-brand/20">
+          <CardHeader>
+            <CardTitle>Doğrulanmış Test Sonucu — Üretim Eşiği {selectedTest.threshold.toFixed(2)}</CardTitle>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {formatNum(metrics.evaluation_set.n_samples)} ham test işlemi · şüpheli oranı %{(metrics.evaluation_set.positive_rate * 100).toFixed(2)}
+              {" "}· accuracy gösterilmez; dengesiz AML verisinde yanıltıcıdır.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[
+                { label: "Precision", value: "%" + (selectedTest.precision * 100).toFixed(2), hint: "Alarmın doğruluğu", tone: "text-safe" },
+                { label: "Recall", value: "%" + (selectedTest.recall * 100).toFixed(2), hint: "Yakalanan şüpheli işlem", tone: "text-brand" },
+                { label: "Yanlış Pozitif", value: formatNum(selectedTest.false_positive_count), hint: "FPR %" + (selectedTest.false_positive_rate * 100).toFixed(3), tone: "text-warning" },
+                { label: "Kaçan Şüpheli", value: formatNum(selectedTest.false_negative_count), hint: "Geliştirme önceliği", tone: "text-danger" },
+              ].map((item) => (
+                <div key={item.label} className="rounded-xl border border-edge bg-surface-2/60 p-3">
+                  <p className="text-xs text-fg-subtle">{item.label}</p>
+                  <p className={"mt-1 text-2xl font-black " + item.tone}>{item.value}</p>
+                  <p className="mt-1 text-[10px] text-fg-subtle">{item.hint}</p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Top: ROC + PR */}
       <div className="grid grid-cols-2 gap-6">
@@ -204,7 +239,7 @@ export default function Analytics() {
         {/* Canlı mutabakat — offline değerlendirmeyle KARIŞTIRMA */}
         <Card>
           <CardHeader>
-            <CardTitle>Canlı Çalışma Karşılaştırması</CardTitle>
+            <CardTitle>Canlı Mutabakat — etiketsiz gözlem</CardTitle>
             <p className="mt-1 text-[11px] text-slate-500">
               Son 24 saatte ML skoru ile kural motorunun mutabakatı — etiketli
               veri değil.
@@ -222,7 +257,7 @@ export default function Analytics() {
             ) : (
               <>
                 <div className="rounded-xl bg-slate-800 p-3 text-center">
-                  <p className="text-xs text-slate-500">Mutabakat Oranı</p>
+                  <p className="text-xs text-slate-500">Mutabakat oranı · başarı metriği değildir</p>
                   <p className="text-2xl font-bold text-safe">
                     %{(shadow.agreement_rate * 100).toFixed(1)}
                   </p>
@@ -249,54 +284,43 @@ export default function Analytics() {
         </Card>
       </div>
 
-      {/* Sızıntı düzeltmesi — önce/sonra */}
+      {/* Sızıntı düzeltmesi — jüri görünümünde yalnızca geçerli protokolü öne çıkar */}
       {metrics?.previous_evaluation && (
-        <Card>
+        <details className="group rounded-xl border border-edge bg-surface-1">
+          <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold text-fg-muted">
+            Teknik doğrulama: veri sızıntısı kontrolü <span className="ml-2 text-[11px] text-fg-subtle group-open:hidden">(geçerli test protokolü)</span>
+          </summary>
+          <Card className="border-0 shadow-none">
           <CardHeader>
-            <CardTitle>Veri Sızıntısı Düzeltmesi — Önce / Sonra</CardTitle>
+            <CardTitle>Geçerli değerlendirme protokolü</CardTitle>
             <p className="mt-1 text-[11px] text-slate-500">
-              Aynı model mimarisi, düzeltilmiş değerlendirme yöntemi.
+              Sonuçlar ham, zaman sıralı ve test katına dokunulmadan ölçülür.
             </p>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                {
-                  label: "Average Precision (ana metrik)",
-                  before: metrics.previous_evaluation.avg_precision,
-                  after: metrics.avg_precision,
-                },
-                {
-                  label: "ROC-AUC (ikincil)",
-                  before: metrics.previous_evaluation.roc_auc,
-                  after: metrics.roc_auc,
-                },
-              ].map(({ label, before, after }) => (
-                <div key={label} className="rounded-xl bg-slate-800 p-3">
-                  <p className="mb-2 text-xs text-slate-500">{label}</p>
-                  <div className="flex items-baseline gap-3">
-                    <div>
-                      <p className="text-[10px] text-slate-600">sızıntılı</p>
-                      <p className="font-mono text-lg font-bold text-slate-500 line-through">
-                        {before.toFixed(4)}
-                      </p>
-                    </div>
-                    <span className="text-slate-600">→</span>
-                    <div>
-                      <p className="text-[10px] text-brand">düzeltilmiş</p>
-                      <p className="font-mono text-lg font-bold text-brand">
-                        {after.toFixed(4)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ))}
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-slate-800 p-3">
+                <p className="text-xs text-slate-500">Test katı</p>
+                <p className="mt-1 text-sm font-semibold text-slate-200">Ham ve ayrılmış</p>
+                <p className="mt-1 text-[10px] text-slate-500">Resampling yalnızca eğitim akışında.</p>
+              </div>
+              <div className="rounded-xl bg-slate-800 p-3">
+                <p className="text-xs text-slate-500">Eşik seçimi</p>
+                <p className="mt-1 text-sm font-semibold text-slate-200">Validation katı</p>
+                <p className="mt-1 text-[10px] text-slate-500">Test sonucu eşik seçiminde kullanılmadı.</p>
+              </div>
+              <div className="rounded-xl bg-slate-800 p-3">
+                <p className="text-xs text-slate-500">Raporlanan metrikler</p>
+                <p className="mt-1 text-sm font-semibold text-brand">ROC-AUC {metrics.roc_auc.toFixed(4)} · AP {metrics.avg_precision.toFixed(4)}</p>
+                <p className="mt-1 text-[10px] text-slate-500">Kaynak: doğrulanmış test katı.</p>
+              </div>
             </div>
-            <p className="text-[10px] leading-relaxed text-slate-600">
-              {metrics.previous_evaluation.note}
+            <p className="mt-3 text-[10px] leading-relaxed text-slate-600">
+              Bu bölüm değerlendirme yönteminin denetlenebilirliğini gösterir. Önceki sızıntılı ölçüm yalnızca iç denetim kaydıdır; jüri metriği olarak kullanılmaz.
             </p>
           </CardContent>
-        </Card>
+          </Card>
+        </details>
       )}
 
       {/* Eşik seçimi — validation katında, test'e bakılmadan */}

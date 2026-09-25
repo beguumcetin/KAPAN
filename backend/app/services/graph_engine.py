@@ -22,6 +22,8 @@ from __future__ import annotations
 import logging
 import math
 from datetime import datetime, timedelta
+from functools import wraps
+from threading import RLock
 from typing import Any
 
 import networkx as nx
@@ -34,11 +36,10 @@ logger = logging.getLogger(__name__)
 # MODELE GİREN özellikler. extract_features() bunlara ek olarak yalnız
 # community_id döndürür.
 #
-# DİKKAT — bilinen açık: Aşağıdaki alanlar modelden çıkarıldı ve
-# extract_features() tarafından DÖNDÜRÜLMÜYOR. KPN-105, KPN-106 ve KPN-107
-# yalnız bu alanları okuduğu için hiç tetiklenemez; KPN-104'ün hız koşulu
-# (tx_velocity_24h) da aynı nedenle devre dışıdır, yapılandırma
-# (structuring_score) koşulu çalışır. Bkz. TASKS.md T3.3.
+# Aşağıdaki alanlar modelden çıkarılmıştır; eğitim verisinde sabit veya
+# gelecek bilgisi sızdıran değerler oldukları için model bu sinyalleri güvenle
+# öğrenemezdi. Buna karşılık bunlar KPN kuralları için, analiz anındaki pencere
+# ve mevcut profil kullanılarak hesaplanır; model girişine eklenmez.
 #
 # Çıkarılanlar ve nedeni:
 #   geo_dispersion_score          → tüm veri seti üzerinden hesaplandığı için
@@ -65,8 +66,7 @@ GRAPH_FEATURE_NAMES: list[str] = [
     "amount_normalized", "channel_encoded", "cross_bank_flag",
 ]
 
-# Kural motorunun okuduğu, extract_features() içinde hesaplanan ama sonuç
-# sözlüğüne KONMAYAN alanlar (yukarıdaki "bilinen açık" notu).
+# Kural motorunun okuduğu, model vektörüne girmeyen bağlamsal alanlar.
 RULE_ONLY_FEATURE_NAMES: list[str] = [
     "tx_velocity_1h", "tx_velocity_24h", "avg_incoming_interval", "burst_score",
     "amount_vs_baseline_ratio", "new_counterparty_ratio", "geo_dispersion_score",
@@ -87,8 +87,18 @@ CHANNEL_ENC: dict[str, float] = {
 }
 
 
+def _synchronized(method):
+    """GraphEngine'ın paylaşılan singleton'ında state erişimini serileştir."""
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapped
+
+
 class GraphEngine:
     def __init__(self) -> None:
+        self._lock = RLock()
         self.graph: nx.DiGraph = nx.DiGraph()
         self._pr: dict[str, float] = {}
         self._bc: dict[str, float] = {}
@@ -100,6 +110,7 @@ class GraphEngine:
 
     # ── Graph mutation ────────────────────────────────────────────────────────
 
+    @_synchronized
     def update_graph(self, transactions: list[dict[str, Any]]) -> None:
         self.graph.clear()
         for tx in transactions:
@@ -108,6 +119,7 @@ class GraphEngine:
             )
         self._dirty = True
 
+    @_synchronized
     def add_transaction(
         self, sender: str, receiver: str, amount: float, timestamp: Any = None
     ) -> None:
@@ -129,6 +141,7 @@ class GraphEngine:
 
     # ── Main feature extractor ────────────────────────────────────────────────
 
+    @_synchronized
     def extract_features(
         self,
         account_id: str,
@@ -137,6 +150,7 @@ class GraphEngine:
         baseline: dict[str, Any] | None = None,
         historical_risk: dict[str, float] | None = None,
         counterparty_alert_count: int = 0,
+        reference_time: datetime | None = None,
     ) -> dict[str, float]:
         self._maybe_recompute_centrality()
         self._maybe_recompute_communities()
@@ -159,8 +173,14 @@ class GraphEngine:
         comm  = float(self._communities.get(account_id, 0))
 
         # --- Velocity ---
-        v1h   = self._velocity(acct_txs, account_id, hours=1)
-        v24h  = self._velocity(acct_txs, account_id, hours=24)
+        # Referans anı analiz penceresinden gelir. `datetime.utcnow()` kullanmak
+        # geçmiş/future tarihli replay'lerde her işlemi yanlışlıkla "son saat"
+        # sayabiliyordu.
+        reference_time = _naive(reference_time) if reference_time is not None else (
+            _parse_ts(current_tx["timestamp"]) if current_tx else datetime.utcnow()
+        )
+        v1h   = self._velocity(acct_txs, account_id, hours=1, reference_time=reference_time)
+        v24h  = self._velocity(acct_txs, account_id, hours=24, reference_time=reference_time)
         aii   = self._avg_incoming_interval(acct_txs, account_id)
         burst = self._burst_score(v1h, v24h)
 
@@ -229,6 +249,19 @@ class GraphEngine:
             "amount_normalized": amt_norm,
             "channel_encoded": ch_enc,
             "cross_bank_flag": cross_b,
+            # Kural motoru için bağlamsal sinyaller. Bunlar eğitim artefaktının
+            # girişinde değildir (GRAPH_FEATURE_NAMES), bu nedenle modeli
+            # yeniden eğitmeden KPN-104/105/106/107'nin canlı çalışmasını sağlar.
+            "tx_velocity_1h": v1h,
+            "tx_velocity_24h": v24h,
+            "avg_incoming_interval": aii,
+            "burst_score": burst,
+            "amount_vs_baseline_ratio": amt_bl,
+            "new_counterparty_ratio": new_cpty,
+            "geo_dispersion_score": geo_disp,
+            "sender_historical_risk": s_risk,
+            "receiver_historical_risk": r_risk,
+            "counterparty_alert_count": float(counterparty_alert_count),
         }
 
     def to_array(self, feat: dict[str, float]) -> np.ndarray:
@@ -281,11 +314,14 @@ class GraphEngine:
 
     # ── Velocity ──────────────────────────────────────────────────────────────
 
-    def _velocity(self, txs: list[dict], account_id: str, hours: int) -> float:
-        cutoff = datetime.utcnow() - timedelta(hours=hours)
+    def _velocity(
+        self, txs: list[dict], account_id: str, hours: int, reference_time: datetime
+    ) -> float:
+        cutoff = reference_time - timedelta(hours=hours)
         return float(sum(
             1 for t in txs
-            if t.get("sender_iban") == account_id and _parse_ts(t["timestamp"]) >= cutoff
+            if t.get("sender_iban") == account_id
+            and cutoff <= _parse_ts(t["timestamp"]) <= reference_time
         ))
 
     def _avg_incoming_interval(self, txs: list[dict], account_id: str) -> float:
@@ -297,6 +333,10 @@ class GraphEngine:
 
     @staticmethod
     def _burst_score(v1h: float, v24h: float) -> float:
+        # Tek işlem hem 1 saat hem 24 saat sayıldığında oran 1.0 çıkar; bu bir
+        # burst değildir. Oranı anlamlı kılmak için asgari işlem tabanı gerekir.
+        if v24h < 3:
+            return 0.0
         return float(np.clip(v1h / (v24h or 1.0), 0, 1))
 
     # ── Money flow ────────────────────────────────────────────────────────────
@@ -369,6 +409,7 @@ class GraphEngine:
                     break
         return float(np.clip(forwarded / (total_in or 1.0), 0, 1))
 
+    @_synchronized
     def topology_scores(self, iban: str, txs: list[dict[str, Any]]) -> dict[str, float]:
         """Topology signals for one account — used to label nodes for the UI."""
         return {
@@ -382,7 +423,9 @@ class GraphEngine:
 
     @staticmethod
     def _amount_vs_baseline(txs: list[dict], account_id: str, baseline: dict | None) -> float:
-        if not baseline:
+        # Risk bağlamı tek başına baz çizgisi değildir; ortalama tutar profili
+        # yoksa bölme için 1 TL varsayımı sahte davranışsal sapma üretir.
+        if not baseline or not baseline.get("avg_tx_amount"):
             return 1.0
         avg_bl = float(baseline.get("avg_tx_amount", 0.0)) or 1.0
         amts = [t["amount"] for t in txs if t.get("sender_iban") == account_id]
@@ -392,6 +435,11 @@ class GraphEngine:
 
     @staticmethod
     def _new_counterparty_ratio(txs: list[dict], account_id: str, baseline: dict | None) -> float:
+        # Profil yoksa "yeni" karşı taraf hakkında kanıt yoktur. Boş listeyi
+        # tüm karşı tarafların yeni olduğu şeklinde yorumlamak sistematik yanlış
+        # pozitif üretiyordu.
+        if not baseline or not baseline.get("known_receivers"):
+            return 0.0
         receivers = [t["receiver_iban"] for t in txs if t.get("sender_iban") == account_id]
         if not receivers:
             return 0.0
@@ -421,12 +469,14 @@ class GraphEngine:
 
     # ── Graph export ──────────────────────────────────────────────────────────
 
+    @_synchronized
     def get_subgraph(self, iban: str, radius: int = 2) -> nx.DiGraph:
         if iban not in self.graph:
             return nx.DiGraph()
         nodes = nx.ego_graph(self.graph, iban, radius=radius, undirected=True).nodes()
         return self.graph.subgraph(nodes).copy()
 
+    @_synchronized
     def to_d3(
         self,
         subgraph: nx.DiGraph,
@@ -480,6 +530,7 @@ class GraphEngine:
             return 0.0
         return max(0.0, round((now - _naive(last_ts)).total_seconds() / 3600.0, 3))
 
+    @_synchronized
     def to_cytoscape(self, subgraph: nx.DiGraph) -> dict:
         return {
             "nodes": [{"data": {"id": n, "label": n[-8:]}} for n in subgraph.nodes()],

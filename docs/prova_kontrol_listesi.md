@@ -125,28 +125,25 @@ Süre: ______
 
 ## Demo tarihinin tazeliği
 
-Demo senaryosu sabit takvim tarihlerinde çalışır (`backend/app/api/routes/demo.py`,
-`DEMO_SMURFING_START` = 2026-09-28 15:00 UTC, `DEMO_NIGHT_TIME` = 2026-09-29 03:12 UTC).
-Bu, **göreli değil sabit**: gece transferi KPN-101 kuralının gerçek saat aralığı
-(02:00–05:00) kontrolüne girsin diye literal olarak gece saatinde olmak zorunda —
-"şimdiye göre 12 saat önce" gibi göreli bir zamana çevrilemez.
+Demo senaryosu her **Demo Başlat** çalıştırmasında tarihini otomatik yeniler
+(`backend/app/api/routes/demo.py`, `get_demo_timeline`). Gece transferi KPN-101'in
+gerçek saat aralığı (02:00–05:00) için ertesi gün literal olarak **03:12 UTC**'ye
+kurulur; smurfing önceki gün 15:00'da, çıkış ise 12 dakika sonra oluşur.
 
 Sonuç: "son 24 saat"e bakan ekranlar (Dashboard'un 24 Saatlik Risk Trendi, Toplam
 İşlem, Riskli İşlem, Ortalama Risk Skoru göstergesi; Analytics'in Canlı Çalışma
 Karşılaştırması kartı) yalnızca demo şu pencerede çalıştırılmışsa dolu görünür:
 
-**2026-09-29 04:15 UTC (`DEMO_WINDOW_AS_OF`) ile 2026-09-30 04:15 UTC arası**
-(Türkiye saatiyle 29 Eylül 07:15 – 30 Eylül 07:15).
+Demo çalıştırıldığı anda üretilen 04:15 UTC referans penceresi ile sonraki 24 saat
+arasında. Tarih her çalıştırmada tazelendiği için sunum günü elle sabit güncelleme
+gerekmez.
 
 Bu pencerenin dışında demoyu çalıştırırsanız — ya da hiç çalıştırmazsanız — yukarıdaki
 kartlar boş/sıfır kalır; diğer her şey (Kanban, vaka dosyaları, izleme listesi,
 Alert Yönetimi, Analytics'in offline metrikleri) etkilenmez.
 
-**Sunum tarihi 30 Eylül'ü geçerse:** `demo.py`'deki dört `DEMO_*` sabitini ve
-`backend/tests/test_demo_determinism.py`'deki karşılık gelen değerleri sunum
-tarihine yakın yeni bir takvim tarihine taşıyın (aynı göreli yapıyı koruyarak:
-öğleden sonra smurfing → ertesi gün 03:12 gece transferi → +12 dk çıkış), testleri
-ve demoyu uçtan uca (POST /api/v1/simulation/demo + WebSocket adımları + alert kayıtları) tekrar doğrulayıp bu bölümü güncelleyin.
+Sunumdan önce yalnız **Demo Başlat** ile veriyi yeniden üretin; test veya kaynak
+kodda tarih değiştirmek gerekmez.
 
 Dashboard'da pencereden bağımsız, her zaman normal görünenler: Aktif Alert, KPN Kod
 Dağılımı, Canlı İşlem Akışı, Model AUC.

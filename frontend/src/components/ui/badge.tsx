@@ -56,8 +56,9 @@ export function SeverityBadge({ severity }: { severity: string }) {
 export function KpnBadge({ code }: { code: string }) {
   const { map } = useKpnRules();
   const def = map[code];
+  const hoverText = def ? `${def.name}: ${def.description}` : code;
   const badge = (
-    <Badge variant="neutral" className="cursor-help font-mono">
+    <Badge variant="neutral" className="cursor-help font-mono" title={hoverText} aria-label={hoverText}>
       <ShieldAlert size={11} className="shrink-0 text-fg-subtle" />
       {code}
     </Badge>

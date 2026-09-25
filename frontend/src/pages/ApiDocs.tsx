@@ -27,7 +27,7 @@ const ENDPOINTS: { group: string; color: string; items: Endpoint[] }[] = [
       {
         method: "POST", path: "/api/v1/transactions/analyze",
         summary: "İşlem AML Analizi",
-        description: "Gerçek zamanlı AML analizi yapar. ML modeli + 35 graph özelliği + KPN kuralları + SHAP açıklaması döner.",
+        description: "İşlemi alındığı anda analiz eder. ML modeli, 25 graph özelliği, KPN kuralları ve varsa SHAP açıklamasını döner.",
         tags: ["core", "ml", "shap"],
         tryable: true,
         request: {
@@ -50,9 +50,9 @@ const ENDPOINTS: { group: string; color: string; items: Endpoint[] }[] = [
         },
       },
       {
-        method: "GET", path: "/api/v1/transactions/?size=20&order=desc",
+        method: "GET", path: "/api/v1/transactions/?size=20",
         summary: "İşlem Listesi",
-        description: "Sayfalanmış işlem listesi. risk_min, risk_max, channel, severity filtreleri desteklenir.",
+        description: "Sayfalanmış işlem listesi. sender_iban, receiver_iban, account_iban, min_risk ve tarih filtreleri desteklenir.",
         response: { items: [{ id: "...", risk_score: 0.94, severity: "CRITICAL" }], total: 1247, page: 1, size: 20 },
       },
     ],
@@ -65,13 +65,13 @@ const ENDPOINTS: { group: string; color: string; items: Endpoint[] }[] = [
         method: "GET", path: "/api/v1/alerts/?status=OPEN&severity=CRITICAL",
         summary: "Alert Listesi",
         description: "Durum, şiddet, KPN kodu ve tarih aralığına göre filtreler. Kanban görünümü için kullanılır.",
-        response: { items: [{ id: "...", kpn_code: "KPN-104", severity: "CRITICAL", status: "OPEN" }], total: 47 },
+        response: { items: [{ id: "...", kpn_code: "KPN-104", severity: "CRITICAL", status: "OPEN" }], total: 1, page: 1, size: 20 },
       },
       {
         method: "GET", path: "/api/v1/alerts/stats",
         summary: "Alert İstatistikleri",
         description: "Dashboard'un üst metrik kartları için özet sayılar.",
-        response: { open: 47, investigating: 18, critical: 12, high: 28, closed_today: 5 },
+        response: { total: 1, open: 1, investigating: 0, escalated: 0, closed: 0, false_positive: 0, by_severity: { CRITICAL: 1 }, by_kpn: { "KPN-104": 1 } },
       },
       {
         method: "PATCH", path: "/api/v1/alerts/{id}/status",
@@ -102,7 +102,7 @@ const ENDPOINTS: { group: string; color: string; items: Endpoint[] }[] = [
         method: "POST", path: "/api/v1/accounts/{iban}/cases",
         summary: "Case Aç",
         description: "Hesap için resmi soruşturma case'i oluşturur. MASAK bildirimi bu case'e bağlanır.",
-        request: { description: "Smurfing şüphesi — MASAK'a bildirim yapılacak.", analyst_id: "analyst_01" },
+        request: { summary: "Smurfing şüphesi — analist incelemesi.", analyst_id: "analyst_01" },
         response: { id: "case-...", status: "OPEN", created_at: "2026-..." },
       },
     ],
@@ -115,7 +115,7 @@ const ENDPOINTS: { group: string; color: string; items: Endpoint[] }[] = [
         method: "GET", path: "/api/v1/analytics/dashboard",
         summary: "Dashboard İstatistikleri",
         description: "Ana dashboard için 24 saatlik özet: işlem sayısı, risk dağılımı, top KPN kodları.",
-        response: { total_transactions_24h: 1247, avg_risk_score: 0.23, alerts_open: 47, risk_distribution: { LOW: 892 } },
+        response: { total_transactions_24h: 0, avg_risk_score: 0, alerts_open: 0, risk_distribution: { low: 0, medium: 0, high: 0, critical: 0 } },
       },
       {
         method: "GET", path: "/api/v1/analytics/shadow-comparison",
@@ -302,6 +302,7 @@ export default function ApiDocs() {
         </div>
         <div className="flex gap-2">
           <Badge variant="success">v1.0.0</Badge>
+          <Badge variant="neutral">Geliştirici ekranı · sentetik örnekler</Badge>
           <Badge variant="info">REST + WebSocket</Badge>
         </div>
       </div>

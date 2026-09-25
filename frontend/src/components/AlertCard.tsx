@@ -1,5 +1,6 @@
 import { KpnBadge, SeverityBadge } from "@/components/ui/badge";
 import { riskColor, severityBorder } from "@/lib/riskPalette";
+import { alertPriority } from "@/lib/alertPriority";
 import type { Alert } from "@/store/alertStore";
 
 /**
@@ -21,6 +22,7 @@ export default function AlertCard({
 }) {
   const score = alert.risk_score ?? 0.5;
   const color = riskColor(score);
+  const priority = alertPriority(alert);
 
   return (
     <div
@@ -39,12 +41,20 @@ export default function AlertCard({
       <div className="space-y-3 p-4">
       <div className="flex items-start justify-between gap-2">
         <KpnBadge code={alert.kpn_code} />
-        <SeverityBadge severity={alert.severity} />
+        <div className="flex flex-col items-end gap-1">
+          <SeverityBadge severity={alert.severity} />
+          <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-fg-muted">
+            Öncelik {priority.score}/100
+          </span>
+        </div>
       </div>
 
       {/* Birincil sebep — tek satır. */}
       <p className="line-clamp-1 text-xs text-fg-muted">
         {alert.kpn_description ?? "Gerekçe kaydı yok"}
+      </p>
+      <p className="line-clamp-1 text-[10px] text-fg-subtle" title={priority.reasons.join(" · ")}>
+        {priority.reasons.join(" · ")}
       </p>
 
       {/* Seviye etiketi sağ üstteki rozette — burada yalnızca skor. */}

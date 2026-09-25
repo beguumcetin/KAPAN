@@ -85,8 +85,10 @@ export const api = {
   getAccount: (iban: string) => request<AccountRead>(`/accounts/${iban}`),
   getAccountProfile: (iban: string) =>
     request<AccountProfileResponse>(`/accounts/${iban}/profile`),
-  getAccountGraph: (iban: string, radius = 2) =>
-    request<NetworkResponse>(`/accounts/${iban}/graph?radius=${radius}`),
+  getAccountGraph: (iban: string, radius = 2, hours = 24) =>
+    request<NetworkResponse>(`/accounts/${iban}/graph?radius=${radius}&hours=${hours}`),
+  getGlobalGraph: (scope: "all" | "risky" = "all", hours = 24) =>
+    request<NetworkResponse>(`/accounts/graph/global?scope=${scope}&hours=${hours}`),
   createCase: (iban: string, body: CaseCreate) =>
     request<CaseRead>(`/accounts/${iban}/cases`, {
       method: "POST",

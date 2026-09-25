@@ -237,6 +237,8 @@ export interface KpnRuleRead {
   description: string;
   severity: AlertSeverity;
   threshold: number;
+  trigger_summary: string;
+  analyst_action: string;
 }
 
 export interface KpnRulesResponse {
@@ -402,6 +404,7 @@ export interface CaseUpdate {
 export interface DashboardStats {
   total_transactions_24h: number;
   total_volume_24h: number;
+  alerts_total: number;
   alerts_open: number;
   alerts_critical: number;
   flagged_accounts: number;
@@ -417,6 +420,8 @@ export interface TimeSeriesPoint {
   flagged_count: number;
   total_volume: number;
   avg_risk: number;
+  /** O saat içindeki en yüksek tekil işlem risk skoru. */
+  max_risk: number;
 }
 
 export interface ThresholdMetric {

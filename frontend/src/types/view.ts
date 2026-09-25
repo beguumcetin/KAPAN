@@ -43,6 +43,7 @@ export interface DashboardView {
   total_transactions_24h: number;
   total_volume_24h: number;
   avg_risk_score: number;
+  alerts_total: number;
   alerts_open: number;
   alerts_critical: number;
   alerts_investigating: number;
@@ -57,7 +58,9 @@ export interface DashboardView {
 export interface TimeseriesPointView {
   bucket: string;
   tx_count: number;
+  flagged_count: number;
   avg_risk: number;
+  max_risk: number;
   volume: number;
 }
 
