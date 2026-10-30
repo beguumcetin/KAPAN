@@ -121,7 +121,7 @@ Süre: ______
 - Süre: analizin kendisi **~0.3–0.5 saniye** (ekranda görünen değeri söyleyin). Ekrandaki ~14 saniye sunum için konan
   beklemelerdir.
 - Metrikler sentetik veri üzerindedir; sınırlamalar jüri dokümanında
-  (`outputs/Hocaya_Sunacagin_Dokuman.md`).
+  (`docs/Hocaya_Sunacagin_Dokuman.md`).
 
 ## Demo tarihinin tazeliği
 

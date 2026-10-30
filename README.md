@@ -2,6 +2,12 @@
 
 Teknofest Finansal Teknolojiler Yarışması — AML Karar Destek Sistemi
 
+🥈 **TEKNOFEST 2026 Finansal Teknolojiler Yarışması — Türkiye 2.'si**
+
+**Takım PARGE:TURNA:** Begüm Çetin (takım kaptanı), Ömer Faruk Demirel, Şermin Kara, Eren Gönel · **Danışman:** Öğr. Gör. Dr. Orkun Teke · Manisa Celal Bayar Üniversitesi
+
+> **In English:** KAPAN is a real-time anti-money-laundering (AML) decision support platform that detects money-mule account networks. Each transaction gets 24 features computed over a 24-hour sliding window, an XGBoost risk score, transaction-graph metrics (NetworkX) and SHAP explanations, and alerts are mapped to laundering typologies such as smurfing, money mules and star topologies. The stack is FastAPI, PostgreSQL, Redis and a React + TypeScript dashboard, all runnable with Docker Compose. On synthetic scenarios the model reaches a test ROC-AUC of 0.96 with 0.90 precision. The project won 2nd place in Türkiye at the TEKNOFEST 2026 Financial Technologies Competition.
+
 ## Proje Özeti
 
 KAPAN, işlem bazlı anlık analiz akışında **24 özellik çıkarımı**, **XGBoost** tabanlı risk skorlaması, **NetworkX** graf analizi ve **SHAP** açıklanabilirlik katmanı kullanarak sentetik test etiketleriyle işaretlenmiş şüpheli işlemleri değerlendiren ve **KPN (Kara Para Nitelendirme) tipolojilerine** göre sınıflandıran bir AML karar destek sistemidir.
