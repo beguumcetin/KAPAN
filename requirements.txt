@@ -1,0 +1,43 @@
+# Web Framework
+fastapi==0.138.1
+uvicorn[standard]==0.49.0
+pydantic==2.13.4
+pydantic-settings==2.14.2
+
+# Database
+sqlalchemy[asyncio]==2.0.51
+asyncpg==0.31.0
+psycopg2-binary==2.9.10
+alembic==1.14.0
+
+# Cache / Message Broker
+redis==8.0.1
+
+# ML Stack
+xgboost==3.3.0
+scikit-learn==1.9.0
+shap==0.52.0
+numpy==2.4.6
+pandas==3.0.3
+
+# Class Imbalance
+imbalanced-learn==0.14.2
+
+# Graph Analysis
+networkx==3.6.1
+
+# Synthetic Data
+faker==33.1.0
+
+# Utilities
+python-dotenv==1.2.2
+httpx==0.28.1
+python-multipart==0.0.31
+
+# Visualization (for model evaluation plots)
+matplotlib==3.9.4
+
+# Development / Testing
+pytest==8.4.2
+pytest-asyncio==0.24.0
+aiosqlite==0.22.1

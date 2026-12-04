@@ -1,0 +1,69 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { box-sizing: border-box; }
+
+  /*
+   * CSS değişkenleri — SVG tüketicileri (D3, Recharts) buradan okur.
+   * Değerler tailwind.config.ts token'larıyla AYNI olmalı; ikisi birlikte
+   * güncellenir. Uygulama kodunda sabit hex kullanmayın:
+   * src/lib/riskPalette.ts üzerinden erişin.
+   */
+  :root {
+    color-scheme: dark;
+
+    --color-risk-low: #39F58A;
+    --color-risk-medium: #F59E0B;
+    --color-risk-high: #F97316;
+    --color-risk-critical: #EF4444;
+
+    --color-safe: #39F58A;
+
+    --color-accent: #22B8F0;
+
+    /* Daha açık lacivert yüzeyler: projeksiyonda metin ve kart sınırları kaybolmasın. */
+    --color-surface-0: #0a1a2c;
+    --color-surface-1: #142b45;
+    --color-surface-2: #294463;
+
+    --color-edge: #294463;
+    --color-edge-strong: #426783;
+
+    --color-fg: #edf3fb;
+    --color-fg-muted: #a9b9ce;
+    --color-fg-subtle: #7f93ab;
+  }
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 88% 4%, rgba(57, 245, 138, 0.08), transparent 28%),
+      var(--color-surface-0);
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--color-surface-1); }
+  ::-webkit-scrollbar-thumb { background: var(--color-edge-strong); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-fg-subtle); }
+}
+
+@layer utilities {
+  .skeleton {
+    @apply relative overflow-hidden bg-slate-800 rounded;
+  }
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0;
+    background: linear-gradient(90deg, transparent 0%, rgba(148,163,184,0.06) 50%, transparent 100%);
+    animation: shimmer 1.5s infinite;
+    transform: translateX(-100%);
+  }
+  .risk-low    { @apply text-risk-low; }
+  .risk-medium { @apply text-risk-medium; }
+  .risk-high   { @apply text-risk-high; }
+  .risk-critical { @apply text-risk-critical; }
+  .row-low    { @apply bg-risk-low/5; }
+  .row-medium { @apply bg-risk-medium/5; }
+  .row-high   { @apply bg-risk-high/10; }
+  .row-critical { @apply bg-risk-critical/10; }
+}

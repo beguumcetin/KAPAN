@@ -1,0 +1,107 @@
+{
+  "source": "simulation/data/transactions.csv",
+  "population": "is_suspicious == 0",
+  "n_samples": 97000,
+  "features": {
+    "degree_centrality": {
+      "median": 0.029025,
+      "p90": 0.032615
+    },
+    "betweenness_centrality": {
+      "median": 0.000635,
+      "p90": 0.002285
+    },
+    "closeness_centrality": {
+      "median": 0.322004,
+      "p90": 0.324028
+    },
+    "pagerank": {
+      "median": 0.000391,
+      "p90": 0.000562
+    },
+    "eigenvector_centrality": {
+      "median": 0.018078,
+      "p90": 0.030067
+    },
+    "triangle_count": {
+      "median": 213.0,
+      "p90": 273.0
+    },
+    "clustering_coefficient": {
+      "median": 0.046821,
+      "p90": 0.050817
+    },
+    "community_id": {
+      "median": 16.0,
+      "p90": 30.0
+    },
+    "incoming_ratio": {
+      "median": 0.491502,
+      "p90": 0.65767
+    },
+    "outgoing_ratio": {
+      "median": 0.508498,
+      "p90": 0.660242
+    },
+    "net_flow": {
+      "median": -0.016997,
+      "p90": 0.315339
+    },
+    "max_single_tx_ratio": {
+      "median": 0.197078,
+      "p90": 0.389102
+    },
+    "night_tx_ratio": {
+      "median": 0.166667,
+      "p90": 0.215054
+    },
+    "weekend_ratio": {
+      "median": 0.284314,
+      "p90": 0.345455
+    },
+    "inter_tx_variance": {
+      "median": 97692.84375,
+      "p90": 142696.03125
+    },
+    "fan_in_score": {
+      "median": 0.626036,
+      "p90": 0.650363
+    },
+    "fan_out_score": {
+      "median": 0.629286,
+      "p90": 0.655911
+    },
+    "star_topology_score": {
+      "median": 0.04875,
+      "p90": 0.063415
+    },
+    "station_score": {
+      "median": 0.736603,
+      "p90": 1.0
+    },
+    "log_amount": {
+      "median": 7.487501,
+      "p90": 9.423934
+    },
+    "structuring_score": {
+      "median": 0.08777,
+      "p90": 0.355727
+    },
+    "round_amount_flag": {
+      "median": 0.0,
+      "p90": 0.0
+    },
+    "amount_normalized": {
+      "median": -0.304972,
+      "p90": 0.817192
+    },
+    "channel_encoded": {
+      "median": 1.0,
+      "p90": 5.0
+    },
+    "cross_bank_flag": {
+      "median": 1.0,
+      "p90": 1.0
+    }
+  }
+}

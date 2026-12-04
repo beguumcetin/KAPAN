@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+/lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual env
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Project-specific
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+node_modules/
+frontend/dist/
+.env
+.env.local
+.env*.local
+
+# Model artifacts (keep .json, remove .pkl)
+!model/artifacts/metrics.json
+!model/artifacts/feature_names.json
+!model/artifacts/feature_baselines.json
+model/artifacts/*.pkl
+model/artifacts/live_features.npz
+
+# Logs
+*.log
